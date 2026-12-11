@@ -809,3 +809,63 @@ class MergeDialog(ToPdfDialog):
             files, _ = QFileDialog.getOpenFileNames(self, "PDF", self.start_dir,
                                                     "Documents (*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.xps *.epub)")
         super().add(files)
+
+
+class PrintDialog(Form):
+    """Impression : remplace la boîte Windows, qui ne montre pas le recto verso."""
+    DUPLEX = [("Non (recto seul)", "none"), ("Oui, reliure bord long (classique)", "long"),
+              ("Oui, reliure bord court (bloc-notes)", "short")]
+
+    def __init__(self, parent, npages, current, settings):
+        from PySide6.QtPrintSupport import QPrinterInfo
+        super().__init__(parent, "Imprimer", 460)
+        self.infos = {p.printerName(): p for p in QPrinterInfo.availablePrinters()}
+        default = QPrinterInfo.defaultPrinter().printerName()
+        last = settings.value("print_printer", default)
+        self.combo("printer", "Imprimante :", list(self.infos), last if last in self.infos else default)
+        self.duplex_info = QLabel()
+        self.duplex_info.setStyleSheet("color:#6b6f75;")
+        self.form.addRow("", self.duplex_info)
+        self.combo("pages", "Pages :", ["Toutes", "Page courante", "Pages choisies"])
+        self.line("range", "Pages choisies :", f"1-{npages}", placeholder="ex. 1-3, 5")
+        self.w["range"].setEnabled(False)
+        self.w["pages"].currentTextChanged.connect(lambda t: self.w["range"].setEnabled(t == "Pages choisies"))
+        self.spin("copies", "Copies :", 1, 1, 999)
+        self.combo("duplex", "Recto verso :", [n for n, _ in self.DUPLEX])
+        self.combo("color", "Couleur :", ["Couleur", "Noir et blanc"], settings.value("print_color", "Couleur"))
+        self.combo("fit", "Mise à l'échelle :", ["Adapter à la feuille", "Taille réelle"])
+        self.check("rotate", "Tourner les pages paysage pour remplir la feuille", True)
+        self._duplex_pref = settings.value("print_duplex", "none")
+        self.w["printer"].currentTextChanged.connect(self._printer_changed)
+        self._printer_changed(self.v("printer"))
+        self.buttons("Imprimer")
+        self.npages, self.current = npages, current
+
+    def _printer_changed(self, name):
+        from PySide6.QtGui import QPageLayout  # noqa: F401  (import Qt déjà chargé)
+        from PySide6.QtPrintSupport import QPrinter
+        info = self.infos.get(name)
+        modes = info.supportedDuplexModes() if info else []
+        ok = any(m in modes for m in (QPrinter.DuplexLongSide, QPrinter.DuplexShortSide, QPrinter.DuplexAuto))
+        c = self.w["duplex"]
+        for i in (1, 2):
+            c.model().item(i).setEnabled(ok)
+        if not ok:
+            c.setCurrentIndex(0)
+        else:
+            codes = [k for _, k in self.DUPLEX]
+            c.setCurrentIndex(codes.index(self._duplex_pref) if self._duplex_pref in codes else 0)
+        self.duplex_info.setText("Recto verso automatique disponible." if ok
+                                 else "Cette imprimante ne gère pas le recto verso automatique.")
+
+    def duplex(self):
+        return dict(self.DUPLEX)[self.v("duplex")]
+
+    def pages(self):
+        from .core import parse_ranges
+        mode = self.v("pages")
+        if mode == "Page courante":
+            return [self.current]
+        if mode == "Pages choisies":
+            return parse_ranges(self.v("range"), self.npages)
+        return list(range(self.npages))

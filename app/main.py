@@ -1492,45 +1492,64 @@ class MainWindow(QMainWindow):
 
     # ---------- impression ----------
     def print_doc(self):
+        from .dialogs import PrintDialog
         v = self.need_doc()
         if not v:
             return
-        pr = QPrinter(QPrinter.HighResolution)
-        pr.setDocName(v.pdf.title)
-        pr.setFromTo(1, v.pdf.doc.page_count)
-        dlg = QPrintDialog(pr, self)
-        dlg.setOption(QPrintDialog.PrintPageRange, True)
-        dlg.setOption(QPrintDialog.PrintCurrentPage, True)
-        if not dlg.exec():
+        d = PrintDialog(self, v.pdf.doc.page_count, v.current_page(), self.settings)
+        if not d.exec():
             return
-        n = v.pdf.doc.page_count
-        if pr.printRange() == QPrinter.PageRange:
-            pages = list(range(pr.fromPage() - 1, min(n, pr.toPage())))
-        elif pr.printRange() == QPrinter.CurrentPage:
-            pages = [v.current_page()]
-        else:
-            pages = list(range(n))
+        try:
+            pages = d.pages()
+        except ValueError as e:
+            QMessageBox.warning(self, APP_NAME, str(e))
+            return
+        st = self.settings
+        st.setValue("print_printer", d.v("printer"))
+        st.setValue("print_duplex", d.duplex())
+        st.setValue("print_color", d.v("color"))
+        pr = QPrinter(QPrinter.HighResolution)
+        pr.setPrinterName(d.v("printer"))
+        pr.setDocName(v.pdf.title)
+        pr.setCopyCount(d.v("copies"))
+        pr.setCollateCopies(True)
+        pr.setDuplex({"none": QPrinter.DuplexNone, "long": QPrinter.DuplexLongSide,
+                      "short": QPrinter.DuplexShortSide}[d.duplex()])
+        gray = d.v("color") == "Noir et blanc"
+        pr.setColorMode(QPrinter.GrayScale if gray else QPrinter.Color)
+        fit = d.v("fit") == "Adapter à la feuille"
+        rotate = d.v("rotate")
         dpi = min(300, pr.resolution())
         p = QPainter()
         if not p.begin(pr):
             QMessageBox.warning(self, APP_NAME, "Impossible de démarrer l'impression.")
             return
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QTransform
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             for k, i in enumerate(pages):
                 if k:
                     pr.newPage()
-                pix = v.pdf.doc[i].get_pixmap(dpi=dpi, alpha=False)
-                img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888)
+                pix = v.pdf.doc[i].get_pixmap(dpi=dpi, alpha=False,
+                                              colorspace=pymupdf.csGRAY if gray else pymupdf.csRGB)
+                fmt = QImage.Format_Grayscale8 if gray else QImage.Format_RGB888
+                img = QImage(pix.samples, pix.width, pix.height, pix.stride, fmt)
                 area = p.viewport()
-                s = min(area.width() / img.width(), area.height() / img.height())
+                # page paysage sur feuille portrait (ou l'inverse) : on la tourne d'un quart de tour
+                if rotate and (img.width() > img.height()) != (area.width() > area.height()):
+                    img = img.transformed(QTransform().rotate(90))
+                if fit:
+                    s = min(area.width() / img.width(), area.height() / img.height())
+                else:
+                    s = pr.resolution() / dpi
                 w, h = img.width() * s, img.height() * s
-                from PySide6.QtCore import QRectF
                 p.drawImage(QRectF((area.width() - w) / 2, (area.height() - h) / 2, w, h), img)
         finally:
             p.end()
             QApplication.restoreOverrideCursor()
-        self.status(f"{len(pages)} page(s) envoyée(s) à l'imprimante.")
+        rv = {"none": "", "long": ", recto verso", "short": ", recto verso bord court"}[d.duplex()]
+        self.status(f"{len(pages)} page(s) × {d.v('copies')} envoyée(s) à {d.v('printer')}{rv}.")
 
     # ---------- pages ----------
     def rotate(self, deg):

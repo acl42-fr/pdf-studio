@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QTabWidget, QToolBar, 
                                QStyleFactory)
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog
 
-from . import ops
+from . import ops, theme, updater, wininteg
+from . import icons as icons_mod
 from .core import PdfDoc, APP_NAME, APP_VERSION, parse_ranges, hex_to_rgb
 from .dialogs import (ColorButton, AnnotDialog, SignatureDialog, WatermarkDialog, HeaderFooterDialog,
                       SplitDialog, CompressDialog, SecurityDialog, MetadataDialog, ImagesDialog,
@@ -567,6 +568,8 @@ class MainWindow(QMainWindow):
                           fontsize=12.0, font="Helvetica", text_color="#000000", sig_width=150)
         self.tools = {}
         self.acts = {}
+        self.act_icons = {}
+        self.dark = self.settings.value("dark", False, type=bool)
         self.signature_png = None
         self.setAcceptDrops(True)
 
@@ -582,6 +585,8 @@ class MainWindow(QMainWindow):
     # ---------- construction ----------
     def act(self, key, text, ico=None, slot=None, shortcut=None, checkable=False, tip=None):
         a = QAction(icon(ico) if ico else QIcon(), text, self)
+        if ico:
+            self.act_icons[key] = ico
         if slot:
             a.triggered.connect(slot)
         if shortcut:
@@ -779,11 +784,38 @@ class MainWindow(QMainWindow):
             tb.addAction(self.acts[k])
 
         # Aide
-        A("about", "À propos", "info", self.about)
-        A("openwith", "Ajouter à\n« Ouvrir avec »", "settings", self.register_open_with)
+        # Paramètres
+        st = self.settings
+        A("night", "Mode nuit", "moon", lambda c: self.set_dark(c), "Ctrl+Shift+N", checkable=True)
+        self.acts["night"].setChecked(self.dark)
+        A("invert", "Pages\nsombres", "contrast", lambda c: self.set_invert(c), checkable=True,
+          tip="Afficher les pages en négatif pour lire dans le noir (le fichier n'est pas modifié)")
+        self.acts["invert"].setChecked(st.value("invert", False, type=bool))
+        A("restore", "Rouvrir la\nsession", "history", lambda c: st.setValue("restore", c), checkable=True,
+          tip="Rouvrir au démarrage les documents ouverts à la fermeture")
+        self.acts["restore"].setChecked(st.value("restore", True, type=bool))
         A("author", "Nom de\nl'auteur", "edit", self.set_author)
-        tb = self._bar("Aide")
-        for k in ("author", "openwith", "about"):
+        A("sigfolder", "Dossier des\nsignatures", "folder", self.open_sig_folder)
+        A("openwith", "Intégrer à\nWindows", "windows", self.register_open_with,
+          tip="Menu Démarrer, « Ouvrir avec », Applications par défaut")
+        A("update", "Mises à\njour", "sync", lambda: self.check_updates(silent=False))
+        A("autoupdate", "Vérifier au\ndémarrage", "check", lambda c: st.setValue("autoupdate", c), checkable=True)
+        self.acts["autoupdate"].setChecked(st.value("autoupdate", True, type=bool))
+        A("about", "À propos", "info", self.about)
+        tb = self._bar("Paramètres")
+        for k in ("night", "invert"):
+            tb.addAction(self.acts[k])
+        tb.addSeparator()
+        tb.addWidget(QLabel("  Zoom à l'ouverture  "))
+        self.zoom_default = QComboBox()
+        self.zoom_default.addItems(["Largeur", "Page entière", "100 %"])
+        self.zoom_default.setCurrentText(st.value("zoom_default", "Largeur"))
+        self.zoom_default.currentTextChanged.connect(lambda t: st.setValue("zoom_default", t))
+        tb.addWidget(self.zoom_default)
+        for k in ("restore", "author", "sigfolder"):
+            tb.addAction(self.acts[k])
+        tb.addSeparator()
+        for k in ("openwith", "update", "autoupdate", "about"):
             tb.addAction(self.acts[k])
 
         self.act("esc", "Échap", None, lambda: self.set_tool("hand"), "Esc")
@@ -1255,7 +1287,11 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(1)
         key = getattr(self, "current_tool_key", "hand")
         self.set_tool(key if key in self.tools or key in self.tool_factories else "hand")
-        QTimer.singleShot(0, v.fit_width)
+        v.invert = self.acts["invert"].isChecked()
+        v.setBackgroundBrush(QColor(theme.VIEW_BG[self.dark]))
+        zd = self.zoom_default.currentText()
+        QTimer.singleShot(0, v.fit_width if zd == "Largeur" else v.fit_page if zd == "Page entière"
+                          else lambda: (setattr(v, "fit_mode", None), v.set_zoom(1.0)))
         if pdf.doc.is_form_pdf:
             self.status("Formulaire : clique dans une zone à remplir pour écrire (Tab = champ suivant, "
                         "Entrée = valider).", 15000)
@@ -1304,7 +1340,8 @@ class MainWindow(QMainWindow):
         v = self.current_view()
         has = v is not None
         for k, a in self.acts.items():
-            if k not in ("open", "topdf", "merge", "about", "openwith", "author", "esc"):
+            if k not in ("open", "topdf", "merge", "about", "openwith", "author", "esc", "night", "invert",
+                         "restore", "sigfolder", "update", "autoupdate"):
                 a.setEnabled(has)
         if has:
             self.acts["undo"].setEnabled(v.pdf.can_undo())
@@ -1413,6 +1450,8 @@ class MainWindow(QMainWindow):
                 ev.ignore()
                 return
         self.settings.setValue("geometry", self.saveGeometry())
+        self.settings.setValue("session", [self.docs.widget(i).pdf.path for i in range(self.docs.count())
+                                           if self.docs.widget(i).pdf.path])
         ev.accept()
 
     # ---------- récents ----------
@@ -1987,32 +2026,87 @@ class MainWindow(QMainWindow):
 
     def register_open_with(self):
         if not getattr(sys, "frozen", False):
-            QMessageBox.information(self, APP_NAME, "Disponible uniquement depuis la version installée (exe).")
+            QMessageBox.information(self, APP_NAME, "Disponible uniquement depuis l'exe.")
             return
-        import winreg
-        exe = sys.executable
-        prog = "PDFStudio.Document"
         try:
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{prog}") as k:
-                winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "Document PDF (PDF Studio)")
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{prog}\DefaultIcon") as k:
-                winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{exe}",0')
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\{prog}\shell\open\command") as k:
-                winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{exe}" "%1"')
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\.pdf\OpenWithProgids") as k:
-                winreg.SetValueEx(k, prog, 0, winreg.REG_NONE, b"")
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER,
-                                  r"Software\Classes\Applications\PDF Studio.exe\SupportedTypes") as k:
-                winreg.SetValueEx(k, ".pdf", 0, winreg.REG_SZ, "")
-        except OSError as e:
+            wininteg.register()
+        except Exception as e:
             QMessageBox.warning(self, APP_NAME, f"Échec : {e}")
             return
-        import ctypes
-        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
-        if QMessageBox.question(self, APP_NAME, "PDF Studio apparaît maintenant dans « Ouvrir avec » pour "
-                                "les PDF.\n\nPour en faire le lecteur par défaut, Windows exige de passer par "
-                                "Paramètres > Applications par défaut. Ouvrir ces paramètres ?") == QMessageBox.Yes:
-            os.startfile("ms-settings:defaultapps")
+        if QMessageBox.question(self, APP_NAME, "PDF Studio est maintenant dans le menu Démarrer, dans "
+                                "« Ouvrir avec » et dans les applications installées.\n\nPour en faire le lecteur "
+                                "PDF par défaut, Windows impose de le choisir dans Paramètres > Applications par "
+                                "défaut. Ouvrir ces paramètres ?") == QMessageBox.Yes:
+            os.startfile("ms-settings:defaultapps?registeredAppUser=" + APP_NAME)
+
+    # ---------- paramètres ----------
+    def set_dark(self, dark):
+        self.dark = dark
+        self.settings.setValue("dark", dark)
+        theme.apply(QApplication.instance(), STYLE, dark)
+        icons_mod.CURRENT["color"] = theme.ICON_COLOR[dark]
+        icons_mod._cache.clear()
+        for k, ico in self.act_icons.items():
+            self.acts[k].setIcon(icon(ico))
+        for i in range(self.docs.count()):
+            self.docs.widget(i).setBackgroundBrush(QColor(theme.VIEW_BG[dark]))
+
+    def set_invert(self, on):
+        self.settings.setValue("invert", on)
+        for i in range(self.docs.count()):
+            v = self.docs.widget(i)
+            v.invert = on
+            v.refresh()
+
+    def open_sig_folder(self):
+        from .dialogs import sig_dir
+        os.startfile(sig_dir())
+
+    def check_updates(self, silent=True):
+        repo = self.settings.value("update_repo", updater.DEFAULT_REPO)
+        if silent:
+            # en arrière-plan, sans fenêtre : on ne prévient que si une version existe
+            self._upd = Worker(lambda prog: updater.latest(repo))
+            self._upd.finished.connect(lambda: self._update_found(self._upd.result, silent=True)
+                                       if self._upd.result else None)
+            self._upd.start()
+            return
+        info = self.run_task("Recherche de mises à jour…", lambda prog: updater.latest(repo))
+        if info:
+            self._update_found(info, silent=False)
+
+    def _update_found(self, info, silent):
+        if not updater.is_newer(info["version"]):
+            if not silent:
+                QMessageBox.information(self, APP_NAME, f"Tu as la dernière version ({APP_VERSION}).")
+            return
+        if silent:
+            self.acts["update"].setText("Mise à jour\ndisponible")
+            self.status(f"Nouvelle version {info['version']} disponible : onglet Paramètres > Mises à jour.", 0)
+            return
+        notes = info["notes"].strip()[:1500]
+        if QMessageBox.question(self, APP_NAME, f"Version {info['version']} disponible (actuelle : {APP_VERSION})."
+                                f"\n\n{notes}\n\nTélécharger et installer maintenant ? PDF Studio va redémarrer.") != QMessageBox.Yes:
+            return
+        if not info["url"]:
+            QDesktopServices.openUrl(QUrl(info["page"]))
+            return
+        if not getattr(sys, "frozen", False):
+            QMessageBox.information(self, APP_NAME, "Installation automatique possible uniquement depuis l'exe.")
+            return
+        for i in range(self.docs.count()):
+            self.docs.setCurrentIndex(i)
+            if not self.maybe_save(self.docs.widget(i)):
+                return
+        path = self.run_task("Téléchargement de la mise à jour…", lambda prog: updater.download(info["url"], prog))
+        if not path:
+            return
+        if self.run_task("Préparation de l'installation…", lambda prog: updater.install(path, prog)):
+            for i in range(self.docs.count()):
+                self.docs.widget(i).pdf.modified = False
+            self.settings.setValue("geometry", self.saveGeometry())
+            QApplication.instance().quit()
+
 
 
 STYLE = """
@@ -2125,14 +2219,22 @@ def apply_light_palette(app):
     app.setPalette(p)
 
 
+def _safe(fn):
+    try:
+        fn()
+    except Exception:
+        pass
+
+
 def main():
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("ACL")
     app.setStyle(QStyleFactory.create("Fusion"))
-    apply_light_palette(app)
-    app.setStyleSheet(STYLE)
+    dark = QSettings("ACL", "PDFStudio").value("dark", False, type=bool)
+    theme.apply(app, STYLE, dark)
+    icons_mod.CURRENT["color"] = theme.ICON_COLOR[dark]
     app.setWindowIcon(app_icon())
     # boutons standard (Oui, Non, Annuler…) en français
     from PySide6.QtCore import QTranslator, QLibraryInfo, QLocale
@@ -2150,7 +2252,14 @@ def main():
         pass
     win = MainWindow()
     win.show()
-    for a in sys.argv[1:]:
-        if os.path.exists(a):
-            win.open_file(a)
+    files = [a for a in sys.argv[1:] if os.path.exists(a)]
+    if not files and win.settings.value("restore", True, type=bool):
+        sess = win.settings.value("session", [])
+        files = [p for p in ([sess] if isinstance(sess, str) else sess or []) if os.path.exists(p)]
+    for a in files:
+        win.open_file(a)
+    if getattr(sys, "frozen", False):
+        QTimer.singleShot(1500, lambda: _safe(wininteg.register))
+        if win.settings.value("autoupdate", True, type=bool):
+            QTimer.singleShot(3000, win.check_updates)
     sys.exit(app.exec())

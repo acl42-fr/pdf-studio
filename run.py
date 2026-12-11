@@ -35,7 +35,18 @@ def selftest(src, outdir):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "--selftest":
+    if len(sys.argv) == 2 and sys.argv[1] == "--uninstall":
+        import ctypes
+        from app import wininteg
+        if ctypes.windll.user32.MessageBoxW(None, "Désinstaller PDF Studio ?\n(tes signatures enregistrées sont conservées)",
+                                            "PDF Studio", 0x24) == 6:
+            wininteg.unregister()
+            folder = os.path.dirname(sys.executable)
+            if os.path.exists(os.path.join(folder, "_internal")):
+                import subprocess
+                subprocess.Popen(f'cmd /c timeout /t 2 /nobreak >nul & rmdir /s /q "{folder}"',
+                                 creationflags=0x08000000 | 0x00000008)
+    elif len(sys.argv) == 4 and sys.argv[1] == "--selftest":
         selftest(sys.argv[2], sys.argv[3])
     else:
         from app.main import main

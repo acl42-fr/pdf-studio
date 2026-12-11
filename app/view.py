@@ -59,6 +59,7 @@ class PdfView(QGraphicsView):
         self._last_page = -1
         self.on_widget_click = None   # callback(view, page, xref)
         self.fit_mode = "width"
+        self.invert = False   # pages en négatif (mode nuit)
 
         self.setScene(QGraphicsScene(self))
         self.setBackgroundBrush(QColor("#e9ebee"))
@@ -128,6 +129,8 @@ class PdfView(QGraphicsView):
             dpr = self.devicePixelRatioF()
             z = self.zoom * dpr
             pix = page.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False, annots=True)
+            if self.invert:
+                pix.invert_irect()
             img = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
         except Exception:
             return None

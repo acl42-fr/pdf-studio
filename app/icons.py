@@ -24,7 +24,11 @@ GLYPHS = {
     "duplicate": "", "insert": "", "extract": "",
 }
 
+GLYPHS.update({"moon": "\uE708", "contrast": "\uE793", "sync": "\uE895", "folder": "\uE838",
+               "history": "\uE81C", "windows": "\uE782"})
+
 _font_family = None
+CURRENT = {"color": "#2b2b2b"}   # couleur des icônes selon le thème
 _cache = {}
 
 
@@ -41,7 +45,8 @@ def _family():
     return _font_family
 
 
-def icon(name, color="#2b2b2b", size=32):
+def icon(name, color=None, size=32):
+    color = color or CURRENT["color"]
     key = (name, color, size)
     if key in _cache:
         return _cache[key]

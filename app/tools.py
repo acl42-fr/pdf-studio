@@ -573,7 +573,7 @@ def add_freetext(win, pdf, idx, rect, text, font, size, color, border=None, fill
 
 
 class EditTextTool(Tool):
-    """Modifier une ligne de texte existante du PDF."""
+    """Modifier un paragraphe de texte existant du PDF."""
     name = "Modifier le texte"
     cursor = Qt.IBeamCursor
 
@@ -581,21 +581,31 @@ class EditTextTool(Tool):
         super().__init__(win)
         self.hover = None
 
-    def find_line(self, idx, pt):
+    def find_block(self, idx, pt):
+        """Renvoie (lignes du paragraphe, cadre) sous le point."""
         page = self.pdf.doc[idx]
         d = page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)
         for b in d["blocks"]:
-            for l in b.get("lines", []):
-                if pymupdf.Rect(l["bbox"]).contains(pt) and l["spans"]:
-                    return l
-        return None
+            lines = [l for l in b.get("lines", []) if l["spans"] and "".join(s["text"] for s in l["spans"]).strip()]
+            for l in lines:
+                if pymupdf.Rect(l["bbox"]).contains(pt):
+                    # paragraphe seulement pour du texte horizontal ; sinon la ligne seule
+                    if l["dir"] != (1.0, 0.0):
+                        return [l], pymupdf.Rect(l["bbox"])
+                    group = next(g for g in self.paragraphs([m for m in lines if m["dir"] == (1.0, 0.0)])
+                                 if l in g)
+                    r = pymupdf.Rect()
+                    for m in group:
+                        r |= m["bbox"]
+                    return group, r
+        return None, None
 
     def move(self, idx, pt, sp, ev):
         self.hover = None
         if idx is not None:
-            l = self.find_line(idx, pt)
-            if l:
-                self.hover = (idx, pymupdf.Rect(l["bbox"]))
+            lines, r = self.find_block(idx, pt)
+            if lines:
+                self.hover = (idx, r)
 
     def paint(self, p):
         if self.hover:
@@ -604,17 +614,45 @@ class EditTextTool(Tool):
             p.setBrush(QColor(0, 120, 215, 25))
             p.drawRect(r.adjusted(-2, -2, 2, 2))
 
+    @staticmethod
+    def paragraphs(lines):
+        """Sépare un bloc en paragraphes : coupure si la police change (titre en gras, autre taille)
+        ou si l'écart vertical est nettement plus grand que l'interligne."""
+        def style(l):
+            sp = max(l["spans"], key=lambda s: len(s["text"].strip()))
+            return sp["font"], round(sp["size"])
+        groups = []
+        for l in lines:
+            if groups:
+                g = groups[-1]
+                prev = g[-1]
+                gap = l["bbox"][1] - prev["bbox"][3]
+                h = prev["bbox"][3] - prev["bbox"][1]
+                if style(l) == style(prev) and gap < 0.6 * h:
+                    g.append(l)
+                    continue
+            groups.append([l])
+        return groups
+
+    @staticmethod
+    def line_text(l):
+        return "".join(s["text"] for s in l["spans"]).rstrip()
+
     def press(self, idx, pt, sp, ev):
         if idx is None:
             return
-        l = self.find_line(idx, pt)
-        if not l:
-            self.win.status("Clique sur une ligne de texte. (Sur un scan, lance d'abord l'OCR.)")
+        lines, block = self.find_block(idx, pt)
+        if not lines:
+            self.win.status("Clique sur un texte. (Sur un scan, lance d'abord l'OCR.)")
             return
         page = self.pdf.doc[idx]
-        spans = l["spans"]
+        spans = [s for l in lines for s in l["spans"]]
         s0 = max(spans, key=lambda s: len(s["text"]))
-        old = "".join(s["text"] for s in spans)
+        # lignes du paragraphe réunies ; un trait d'union en fin de ligne recolle le mot
+        old = ""
+        for l in lines:
+            t = self.line_text(l).strip()
+            old = (old[:-1] + t) if old.endswith("-") and t[:1].islower() else (old + " " + t if old else t)
         from .dialogs import EditLineDialog
         color = "#%06x" % s0["color"]
         fname = base14_for(s0["font"], s0["flags"])
@@ -626,35 +664,80 @@ class EditTextTool(Tool):
         text, size, color, fname = d.values()
         if text == old and d.unchanged():
             return
-        bbox = pymupdf.Rect(l["bbox"])
         self.pdf.snapshot()
-        base_y = spans[0]["origin"][1]
+        rects = [pymupdf.Rect(l["bbox"]) for l in lines]
+        bases = [(l["spans"][0]["origin"][1], pymupdf.Rect(l["bbox"])) for l in lines]
         before = page_chars(page)
-        page.add_redact_annot(bbox, fill=False)
+        for r in rects:
+            page.add_redact_annot(r, fill=False)
         page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE,
                               graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
         # MuPDF efface tout caractère dont la boîte (parfois très haute, ex. Cambria) touche la
-        # zone : on réécrit à l'identique les caractères des lignes voisines perdus au passage.
+        # zone : on réécrit à l'identique les caractères voisins perdus au passage.
         after = {c["key"] for c in page_chars(page)}
         lost = [c for c in before if c["key"] not in after
-                and not (abs(c["origin"][1] - base_y) < 0.6 and bbox.x0 - 1 <= c["origin"][0] <= bbox.x1 + 1)]
+                and not any(abs(c["origin"][1] - y) < 0.6 and r.x0 - 1 <= c["origin"][0] <= r.x1 + 1
+                            for y, r in bases)]
         if restore_chars(page, lost):
             self.pdf.embedded_fonts = True
+        extra = 0
         if text:
-            dx, dy = l["dir"]
-            rot = {(1, 0): 0, (0, -1): 90, (-1, 0): 180, (0, 1): 270}.get((round(dx), round(dy)), 0)
-            origin = pymupdf.Point(spans[0]["origin"])
+            import os
             if fname == "orig" and ffile:
-                import os
                 alias = "F" + "".join(c for c in os.path.basename(ffile) if c.isalnum())
-                page.insert_text(origin, text, fontname=alias, fontfile=ffile, fontsize=size,
-                                 color=hex_to_rgb(color), rotate=rot)
+                kw = dict(fontname=alias, fontfile=ffile)
+                font = pymupdf.Font(fontfile=ffile)
                 self.pdf.embedded_fonts = True
             else:
-                page.insert_text(origin, text, fontname=fname, fontsize=size,
-                                 color=hex_to_rgb(color), rotate=rot)
+                kw = dict(fontname=fname)
+                font = pymupdf.Font(fname)
+            kw.update(fontsize=size, color=hex_to_rgb(color))
+            l0 = lines[0]
+            origin = pymupdf.Point(l0["spans"][0]["origin"])
+            if l0["dir"] != (1.0, 0.0):
+                dx, dy = l0["dir"]
+                rot = {(1, 0): 0, (0, -1): 90, (-1, 0): 180, (0, 1): 270}.get((round(dx), round(dy)), 0)
+                page.insert_text(origin, " ".join(text.split()), rotate=rot, **kw)
+            else:
+                x_first = origin.x
+                x_next = lines[1]["spans"][0]["origin"][0] if len(lines) > 1 else x_first
+                if len(lines) > 1:
+                    right = block.x1 + 1
+                    ys = [l["spans"][0]["origin"][1] for l in lines]
+                    diffs = sorted(b - a for a, b in zip(ys, ys[1:]))
+                    step = diffs[len(diffs) // 2]          # interligne médian du paragraphe
+                    step = step if step > 0 else size * 1.2
+                else:
+                    right = page.rect.width - 30      # une seule ligne : on ne force pas de retour
+                    step = size * 1.2
+                out = self.wrap(text, font, size, right - x_first, right - x_next)
+                y = origin.y
+                for k, t in enumerate(out):
+                    if t:
+                        page.insert_text((x_first if k == 0 else x_next, y), t, **kw)
+                    y += step
+                extra = len(out) - len(lines)
         self.hover = None
         self.done([idx])
+        if extra > 0:
+            self.win.status(f"Le paragraphe fait {extra} ligne(s) de plus qu'avant : vérifie qu'il ne "
+                            "chevauche pas le texte suivant (Ctrl+Z pour annuler).", 12000)
+
+    @staticmethod
+    def wrap(text, font, size, w_first, w_next):
+        """Découpe en lignes tenant dans la largeur (la 1re ligne peut avoir un retrait différent)."""
+        out = []
+        for para in text.split("\n"):
+            cur, width = "", w_first if not out else w_next
+            for word in para.split():
+                test = (cur + " " + word) if cur else word
+                if cur and font.text_length(test, fontsize=size) > width:
+                    out.append(cur)
+                    cur, width = word, w_next
+                else:
+                    cur = test
+            out.append(cur)
+        return out
 
 
 # ------------------------------------------------------------------ note, image, lien, etc.

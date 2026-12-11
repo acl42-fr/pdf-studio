@@ -26,7 +26,7 @@ et se <b>supprime</b> avec Suppr.</p>"""),
 <p>Elle est enregistrée pour les fois suivantes. Ensuite <b>clique</b> pour la poser, ou <b>trace un cadre</b>
 pour choisir sa taille. Dans un champ « Signature » d'un formulaire, un clic propose directement de signer.</p>"""),
     ("Modifier le texte", """
-<p>Onglet <i>Modifier</i> &gt; <b>Modifier le texte</b>, puis clique sur la ligne à changer : corrige-la dans
+<p>Onglet <i>Modifier</i> &gt; <b>Modifier le texte</b>, puis clique sur le paragraphe à changer : corrige-le dans
 la fenêtre et valide. La police d'origine est réutilisée si elle est installée sur le PC.</p>
 <p><b>Masquer (blanc)</b> cache une zone sous un rectangle blanc, mais le texte reste dessous.
 Pour <b>supprimer vraiment</b> une information sensible : <b>Caviarder</b> (ou <i>Caviarder une recherche</i>),

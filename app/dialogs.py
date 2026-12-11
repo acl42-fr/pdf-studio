@@ -185,12 +185,18 @@ class EditLineDialog(Form):
         clean = orig_font.split("+", 1)[-1]
         if orig_file:
             self.fonts.insert(0, (f"Police d'origine ({clean})", "orig"))
-            self.note("La ligne est réécrite avec la police d'origine, trouvée sur ce PC.")
+            self.note("Le texte est réécrit avec la police d'origine, trouvée sur ce PC.")
         else:
-            self.note(f"Police d'origine : {clean}, absente de ce PC : la ligne est réécrite avec la "
+            self.note(f"Police d'origine : {clean}, absente de ce PC : le texte est réécrit avec la "
                       "police standard la plus proche.")
-        self.line("text", "Texte :", text)
-        self.w["text"].setMinimumWidth(480)
+        ed = QPlainTextEdit(text)
+        ed.setMinimumWidth(520)
+        n = max(2, min(14, len(text) // 70 + text.count("\n") + 2))
+        ed.setFixedHeight(ed.fontMetrics().lineSpacing() * n + 14)
+        self.w["text"] = ed
+        self.form.addRow("Texte :", ed)
+        self.note("Le texte revient à la ligne tout seul dans la largeur d'origine. "
+                  "Entrée = nouveau paragraphe.")
         names = [n for n, _ in self.fonts]
         cur = names[0] if orig_file else next((n for n, c in self.fonts if c == fname), "Helvetica")
         self.combo("font", "Police :", names, cur)
@@ -204,7 +210,7 @@ class EditLineDialog(Form):
 
     def values(self):
         code = dict(self.fonts)[self.v("font")]
-        return self.v("text"), self.v("size"), self.v("color"), code
+        return self.v("text").strip(), self.v("size"), self.v("color"), code
 
 
 class AnnotDialog(Form):

@@ -12,7 +12,7 @@ Mode d'emploi intégré : F1 ou Paramètres > Mode d'emploi.
 
 ## Fonctions
 - Lecture : onglets multi-documents, miniatures, signets, recherche, zoom, impression, glisser-déposer, fichiers récents.
-- Modifier : réécrire une ligne de texte existante, ajouter du texte, des images ou des liens, masquer en blanc, caviarder (zone ou recherche), recadrer, filigrane, numéros de page, aplatir.
+- Modifier : réécrire un paragraphe existant (retour à la ligne automatique), ajouter du texte, des images ou des liens, masquer en blanc, caviarder (zone ou recherche), recadrer, filigrane, numéros de page, aplatir.
 - Commenter : surligner, souligner, barrer, notes, dessin libre, formes, flèches, tampons, avec la couleur, l'épaisseur et l'opacité réglables ; les annotations se déplacent, se modifient et se suppriment.
 - Remplir et signer : remplissage des champs dans la page (Tab = champ suivant), coche, croix, date, signature dessinée, tapée ou importée (fond rendu transparent), création de champs, export et import JSON/CSV.
 - Pages : pivoter, supprimer, dupliquer, extraire, réordonner (glisser les miniatures), insérer, fusionner, fractionner, format A4.

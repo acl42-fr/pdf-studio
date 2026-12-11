@@ -1427,11 +1427,17 @@ class MainWindow(QMainWindow):
     def maybe_save(self, v):
         if not v.pdf.modified:
             return True
-        b = QMessageBox.question(self, APP_NAME, f"Enregistrer les modifications de « {v.pdf.title} » ?",
-                                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
-        if b == QMessageBox.Save:
+        # boutons nommés à la main : la traduction Qt ne couvre pas « Save / Discard »
+        box = QMessageBox(QMessageBox.Question, APP_NAME,
+                          f"Enregistrer les modifications de « {v.pdf.title} » ?", parent=self)
+        save = box.addButton("Enregistrer", QMessageBox.AcceptRole)
+        drop = box.addButton("Ne pas enregistrer", QMessageBox.DestructiveRole)
+        box.addButton("Annuler", QMessageBox.RejectRole)
+        box.setDefaultButton(save)
+        box.exec()
+        if box.clickedButton() is save:
             return self.save()
-        return b == QMessageBox.Discard
+        return box.clickedButton() is drop
 
     def close_tab(self, i):
         if i < 0:

@@ -2080,13 +2080,25 @@ class MainWindow(QMainWindow):
             if not silent:
                 QMessageBox.information(self, APP_NAME, f"Tu as la dernière version ({APP_VERSION}).")
             return
+        notes = info["notes"].strip()[:1500]
         if silent:
             self.acts["update"].setText("Mise à jour\ndisponible")
             self.status(f"Nouvelle version {info['version']} disponible : onglet Paramètres > Mises à jour.", 0)
-            return
-        notes = info["notes"].strip()[:1500]
-        if QMessageBox.question(self, APP_NAME, f"Version {info['version']} disponible (actuelle : {APP_VERSION})."
-                                f"\n\n{notes}\n\nTélécharger et installer maintenant ? PDF Studio va redémarrer.") != QMessageBox.Yes:
+            # une seule alerte par version et par session (la vérification se répète toutes les 24 h)
+            if getattr(self, "_alerted", None) == info["version"]:
+                return
+            self._alerted = info["version"]
+            box = QMessageBox(QMessageBox.Information, "Nouvelle version disponible",
+                              f"PDF Studio {info['version'].lstrip('v')} est disponible "
+                              f"(version actuelle : {APP_VERSION}).\n\n{notes}", parent=self)
+            now = box.addButton("Installer maintenant", QMessageBox.AcceptRole)
+            box.addButton("Plus tard", QMessageBox.RejectRole)
+            box.setDefaultButton(now)
+            box.exec()
+            if box.clickedButton() is not now:
+                return
+        elif QMessageBox.question(self, APP_NAME, f"Version {info['version']} disponible (actuelle : {APP_VERSION})."
+                                  f"\n\n{notes}\n\nTélécharger et installer maintenant ? PDF Studio va redémarrer.") != QMessageBox.Yes:
             return
         if not info["url"]:
             QDesktopServices.openUrl(QUrl(info["page"]))
@@ -2262,4 +2274,9 @@ def main():
         QTimer.singleShot(1500, lambda: _safe(wininteg.register))
         if win.settings.value("autoupdate", True, type=bool):
             QTimer.singleShot(3000, win.check_updates)
+        # revérifier toutes les 24 h si l'appli reste ouverte (l'option peut être décochée entre-temps)
+        win._upd_timer = QTimer(win)
+        win._upd_timer.timeout.connect(lambda: win.settings.value("autoupdate", True, type=bool)
+                                       and win.check_updates())
+        win._upd_timer.start(24 * 3600 * 1000)
     sys.exit(app.exec())

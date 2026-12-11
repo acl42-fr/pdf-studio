@@ -27,6 +27,55 @@ def base14_for(span_font, flags):
     return {(0, 0): "helv", (1, 0): "hebo", (0, 1): "heit", (1, 1): "hebi"}[(bool(bold), bool(ital))]
 
 
+def page_chars(page):
+    """Tous les caractères visibles de la page, avec position exacte et style."""
+    out = []
+    raw = page.get_text("rawdict", flags=pymupdf.TEXTFLAGS_TEXT)
+    for b in raw["blocks"]:
+        for l in b.get("lines", []):
+            horiz = round(l["dir"][0]) == 1 and round(l["dir"][1]) == 0
+            for s in l["spans"]:
+                for ch in s["chars"]:
+                    c = ch["c"]
+                    if not c.strip():
+                        continue
+                    o = ch["origin"]
+                    out.append({"c": c, "origin": o, "font": s["font"], "flags": s["flags"],
+                                "size": s["size"], "color": s["color"], "horiz": horiz,
+                                "key": (c, round(o[0], 1), round(o[1], 1))})
+    return out
+
+
+def restore_chars(page, chars):
+    """Réécrit des caractères à leur position exacte. Renvoie True si une police Windows a été intégrée."""
+    from .core import system_font_file
+    if not chars:
+        return False
+    fonts, writers, embedded = {}, {}, False
+    for c in chars:
+        if not c["horiz"]:
+            continue
+        fkey = (c["font"], c["flags"] & 18)
+        if fkey not in fonts:
+            ff = system_font_file(c["font"], c["flags"])
+            try:
+                fonts[fkey] = pymupdf.Font(fontfile=ff) if ff else pymupdf.Font(base14_for(c["font"], c["flags"]))
+                embedded |= bool(ff)
+            except Exception:
+                fonts[fkey] = pymupdf.Font(base14_for(c["font"], c["flags"]))
+        col = c["color"]
+        if col not in writers:
+            writers[col] = pymupdf.TextWriter(page.rect)
+        try:
+            writers[col].append(c["origin"], c["c"], font=fonts[fkey], fontsize=c["size"])
+        except Exception:
+            pass
+    for col, tw in writers.items():
+        rgb = ((col >> 16) & 255, (col >> 8) & 255, col & 255)
+        tw.write_text(page, color=tuple(v / 255 for v in rgb))
+    return embedded
+
+
 def sort_words(page):
     return page.get_text("words", sort=False)
 
@@ -569,7 +618,9 @@ class EditTextTool(Tool):
         from .dialogs import EditLineDialog
         color = "#%06x" % s0["color"]
         fname = base14_for(s0["font"], s0["flags"])
-        d = EditLineDialog(self.win, old, s0["font"], round(s0["size"], 1), color, fname)
+        from .core import system_font_file
+        ffile = system_font_file(s0["font"], s0["flags"])
+        d = EditLineDialog(self.win, old, s0["font"], round(s0["size"], 1), color, fname, ffile)
         if not d.exec():
             return
         text, size, color, fname = d.values()
@@ -577,15 +628,31 @@ class EditTextTool(Tool):
             return
         bbox = pymupdf.Rect(l["bbox"])
         self.pdf.snapshot()
+        base_y = spans[0]["origin"][1]
+        before = page_chars(page)
         page.add_redact_annot(bbox, fill=False)
         page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE,
                               graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
+        # MuPDF efface tout caractère dont la boîte (parfois très haute, ex. Cambria) touche la
+        # zone : on réécrit à l'identique les caractères des lignes voisines perdus au passage.
+        after = {c["key"] for c in page_chars(page)}
+        lost = [c for c in before if c["key"] not in after
+                and not (abs(c["origin"][1] - base_y) < 0.6 and bbox.x0 - 1 <= c["origin"][0] <= bbox.x1 + 1)]
+        if restore_chars(page, lost):
+            self.pdf.embedded_fonts = True
         if text:
             dx, dy = l["dir"]
             rot = {(1, 0): 0, (0, -1): 90, (-1, 0): 180, (0, 1): 270}.get((round(dx), round(dy)), 0)
             origin = pymupdf.Point(spans[0]["origin"])
-            page.insert_text(origin, text, fontname=fname, fontsize=size,
-                             color=hex_to_rgb(color), rotate=rot)
+            if fname == "orig" and ffile:
+                import os
+                alias = "F" + "".join(c for c in os.path.basename(ffile) if c.isalnum())
+                page.insert_text(origin, text, fontname=alias, fontfile=ffile, fontsize=size,
+                                 color=hex_to_rgb(color), rotate=rot)
+                self.pdf.embedded_fonts = True
+            else:
+                page.insert_text(origin, text, fontname=fname, fontsize=size,
+                                 color=hex_to_rgb(color), rotate=rot)
         self.hover = None
         self.done([idx])
 

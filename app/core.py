@@ -21,6 +21,67 @@ def data_dir():
 
 # OCR intégré à MuPDF : il lui suffit des fichiers de langue
 os.environ.setdefault("TESSDATA_PREFIX", resource_path("tessdata"))
+# Hauteur des caractères = taille de police : certaines polices (Cambria…) déclarent des
+# hauteurs de ligne énormes, ce qui faisait déborder sélections et effacements sur les lignes voisines.
+pymupdf.TOOLS.set_small_glyph_heights(True)
+
+_FONT_MAP = None
+
+
+def _norm(s):
+    return "".join(c for c in s.lower() if c.isalnum())
+
+
+def _font_map():
+    global _FONT_MAP
+    if _FONT_MAP is not None:
+        return _FONT_MAP
+    _FONT_MAP = {}
+    try:
+        import winreg
+        windir = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                k = winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts")
+            except OSError:
+                continue
+            i = 0
+            while True:
+                try:
+                    name, val, _ = winreg.EnumValue(k, i)
+                except OSError:
+                    break
+                i += 1
+                path = val if os.path.isabs(val) else os.path.join(windir, val)
+                if not path.lower().endswith((".ttf", ".otf", ".ttc")):
+                    continue
+                name = name.replace("(TrueType)", "").replace("(OpenType)", "")
+                for part in name.split("&"):
+                    _FONT_MAP.setdefault(_norm(part), path)
+    except Exception:
+        pass
+    return _FONT_MAP
+
+
+def system_font_file(span_font, flags=0):
+    """Fichier de police Windows correspondant à une police de PDF (ex. 'ABCDEF+Calibri-Bold')."""
+    name = span_font.split("+", 1)[-1]
+    fam, _, style = name.replace(",", "-").partition("-")
+    fam_n = _norm(fam)
+    for suf in ("psmt", "mt", "ps"):
+        if fam_n.endswith(suf) and len(fam_n) > len(suf) + 2:
+            fam_n = fam_n[: -len(suf)]
+            break
+    st = _norm(style)
+    bold = "bold" in st or "black" in st or "heavy" in st or bool(flags & 16)
+    ital = "italic" in st or "oblique" in st or bool(flags & 2)
+    want = ("bolditalic" if bold and ital else "bold" if bold else "italic" if ital else "")
+    m = _font_map()
+    for cand in (fam_n + want, fam_n + want.replace("regular", ""), fam_n + "regular" if not want else None,
+                 fam_n if not want else None):
+        if cand and cand in m:
+            return m[cand]
+    return None
 
 
 class PdfDoc:
@@ -38,6 +99,7 @@ class PdfDoc:
             self.doc = self._open_bytes(data, path)
         self.title = title or (os.path.basename(path) if path else "Sans titre.pdf")
         self.modified = False
+        self.embedded_fonts = False
         self._undo = []
         self._redo = []
 
@@ -120,6 +182,12 @@ class PdfDoc:
         opts = dict(garbage=3, deflate=True)
         opts.update(kw)
         tmp = path + ".tmp~"
+        if self.embedded_fonts:
+            # polices Windows ajoutées en entier par « Modifier le texte » : ne garder que les glyphes utiles
+            try:
+                self.doc.subset_fonts()
+            except Exception:
+                pass
         self.doc.save(tmp, **opts)
         os.replace(tmp, path)
         self.path = path

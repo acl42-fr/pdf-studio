@@ -179,13 +179,20 @@ class EditLineDialog(Form):
              ("Times italique", "tiit"), ("Times gras italique", "tibi"), ("Courier", "cour"),
              ("Courier gras", "cobo")]
 
-    def __init__(self, parent, text, orig_font, size, color, fname):
-        super().__init__(parent, "Modifier le texte", 520)
-        self.note(f"Police d'origine : {orig_font}. Le texte est remplacé avec la police standard la "
-                  "plus proche (les polices intégrées au PDF ne sont souvent que partielles).")
+    def __init__(self, parent, text, orig_font, size, color, fname, orig_file=None):
+        super().__init__(parent, "Modifier le texte", 620)
+        self.fonts = list(self.FONTS)
+        clean = orig_font.split("+", 1)[-1]
+        if orig_file:
+            self.fonts.insert(0, (f"Police d'origine ({clean})", "orig"))
+            self.note("La ligne est réécrite avec la police d'origine, trouvée sur ce PC.")
+        else:
+            self.note(f"Police d'origine : {clean}, absente de ce PC : la ligne est réécrite avec la "
+                      "police standard la plus proche.")
         self.line("text", "Texte :", text)
-        names = [n for n, _ in self.FONTS]
-        cur = next((n for n, c in self.FONTS if c == fname), "Helvetica")
+        self.w["text"].setMinimumWidth(480)
+        names = [n for n, _ in self.fonts]
+        cur = names[0] if orig_file else next((n for n, c in self.fonts if c == fname), "Helvetica")
         self.combo("font", "Police :", names, cur)
         self.spin("size", "Taille :", size, 3, 200, 0.5, 1)
         self.color("color", "Couleur :", color)
@@ -196,7 +203,7 @@ class EditLineDialog(Form):
         return (self.v("font"), self.v("size"), self.v("color")) == self._orig
 
     def values(self):
-        code = dict(self.FONTS)[self.v("font")]
+        code = dict(self.fonts)[self.v("font")]
         return self.v("text"), self.v("size"), self.v("color"), code
 
 

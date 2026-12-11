@@ -8,5 +8,5 @@ cd /d "%~dp0"
   --exclude-module PySide6.QtWebEngineQuick --exclude-module PySide6.Qt3DCore ^
   --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml --exclude-module PySide6.QtMultimedia ^
   --exclude-module PySide6.QtCharts --exclude-module PySide6.QtDataVisualization --exclude-module PySide6.QtPdf ^
-  --exclude-module tkinter --exclude-module matplotlib ^
+  --exclude-module tkinter --exclude-module matplotlib --exclude-module onnxruntime --exclude-module pymupdf_layout ^
   run.py

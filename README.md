@@ -1,0 +1,20 @@
+# PDF Studio
+
+Éditeur PDF pour Windows 11 (Python, PySide6, PyMuPDF).
+
+- **Lancer** : `dist\PDF Studio\PDF Studio.exe` (raccourci sur le Bureau).
+- **Reconstruire l'exe** : `build.bat` (environ 1 min).
+- **Lancer depuis les sources** : `.venv\Scripts\python.exe run.py`.
+
+## Fonctions
+- Lecture : onglets multi-documents, miniatures, signets, recherche, zoom, impression, glisser-déposer, fichiers récents.
+- Modifier : réécrire une ligne de texte existante, ajouter du texte, des images ou des liens, effacer en blanc, caviarder (zone ou recherche), recadrer, filigrane, numéros de page, aplatir.
+- Commenter : surligner, souligner, barrer, notes, dessin libre, formes, flèches, tampons, avec la couleur, l'épaisseur et l'opacité réglables ; les annotations se déplacent, se modifient et se suppriment.
+- Remplir et signer : remplissage des champs dans la page (Tab = champ suivant), coche, croix, date, signature dessinée, tapée ou importée (fond rendu transparent), création de champs, export et import JSON/CSV.
+- Pages : pivoter, supprimer, dupliquer, extraire, réordonner (glisser les miniatures), insérer, fusionner, fractionner, format A4.
+- Convertir : PDF vers Word, Excel, PowerPoint, images, texte, HTML ou Markdown ; images, Office, texte ou EPUB vers PDF (Office nécessite LibreOffice) ; OCR français/anglais.
+- Protéger : mot de passe AES-256 et permissions, retrait de protection, compression, métadonnées.
+
+## Dépendances externes
+- LibreOffice (C:\Program Files\LibreOffice) : uniquement pour Word/Excel/PowerPoint → PDF.
+- OCR : les langues sont dans `tessdata\` (fra, eng), intégrées à l'exe.

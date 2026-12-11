@@ -33,6 +33,7 @@ def sort_words(page):
 
 class Tool:
     hand = False
+    fields_clickable = False   # un clic sur un champ de formulaire le remplit
     cursor = Qt.CrossCursor
     name = ""
 
@@ -65,6 +66,7 @@ class Tool:
 
 class HandTool(Tool):
     hand = True
+    fields_clickable = True
     cursor = Qt.OpenHandCursor
     name = "Main"
 
@@ -123,6 +125,7 @@ class DragTool(Tool):
 # ------------------------------------------------------------------ sélection d'annotations
 class SelectTool(Tool):
     cursor = Qt.ArrowCursor
+    fields_clickable = True
     name = "Sélection"
 
     def __init__(self, win):
@@ -222,6 +225,7 @@ class TextSelectTool(Tool):
     cursor = Qt.IBeamCursor
     name = "Sélection de texte"
     markup = None   # None = copier ; sinon 'highlight' / 'underline' / 'strikeout'
+    fields_clickable = True
 
     def __init__(self, win):
         super().__init__(win)
@@ -338,6 +342,8 @@ class _Fake:
 
 
 class MarkupTool(TextSelectTool):
+    fields_clickable = False
+
     def __init__(self, win, kind):
         super().__init__(win)
         self.markup = kind

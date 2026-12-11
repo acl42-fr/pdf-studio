@@ -57,6 +57,7 @@ class PdfView(QGraphicsView):
         self.show_fields = True
         self._inline = None
         self._last_page = -1
+        self.on_widget_click = None   # callback(view, page, xref)
         self.fit_mode = "width"
 
         self.setScene(QGraphicsScene(self))
@@ -307,8 +308,30 @@ class PdfView(QGraphicsView):
             return None, None, sp
         return idx, self.scene_to_pdf(idx, sp), sp
 
+    def widget_xref_at(self, idx, pt):
+        if idx is None:
+            return None
+        page = self.pdf.doc[idx]   # garder la page vivante pendant le parcours
+        for w in page.widgets():
+            if w.rect.contains(pt):
+                return w.xref
+        return None
+
+    def _field_click(self, ev):
+        if not (self.tool and self.tool.fields_clickable and self.on_widget_click):
+            return False
+        idx, pt, sp = self._ev_args(ev)
+        xref = self.widget_xref_at(idx, pt)
+        if not xref:
+            return False
+        self.cancel_inline(commit=True)
+        self.on_widget_click(self, idx, xref)
+        return True
+
     def mousePressEvent(self, ev):
         self.setFocus()
+        if ev.button() == Qt.LeftButton and self._field_click(ev):
+            return
         if self.tool and not self.tool.hand and ev.button() == Qt.LeftButton:
             idx, pt, sp = self._ev_args(ev)
             self.cancel_inline(commit=True)
@@ -324,6 +347,14 @@ class PdfView(QGraphicsView):
             self.viewport().update()
             if ev.buttons() & Qt.LeftButton:
                 return
+        if not ev.buttons() and self.tool and self.tool.fields_clickable:
+            idx, pt, sp = self._ev_args(ev)
+            if self.widget_xref_at(idx, pt):
+                self.viewport().setCursor(Qt.PointingHandCursor)
+                self._over_field = True
+            elif getattr(self, "_over_field", False):
+                self._over_field = False
+                self.viewport().setCursor(self.tool.cursor)
         super().mouseMoveEvent(ev)
 
     def mouseReleaseEvent(self, ev):

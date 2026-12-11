@@ -1142,6 +1142,19 @@ class MainWindow(QMainWindow):
             if w.field_flags & 1:   # lecture seule
                 self.status("Champ en lecture seule.")
                 return
+            if "signature" in (w.field_name or "").lower() and not w.field_value:
+                b = QMessageBox.question(self, "Champ de signature",
+                                         "Apposer ta signature dans ce champ ?\n(Non = saisir du texte)",
+                                         QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
+                if b == QMessageBox.Cancel:
+                    return
+                if b == QMessageBox.Yes:
+                    d = SignatureDialog(self)
+                    if d.exec() and d.chosen:
+                        insert_png(pdf, idx, w.rect, d.chosen)
+                        self.after_edit(view, [idx])
+                        self.status("Signature apposée dans le champ.")
+                    return
             view.start_inline(idx, w.rect, w.field_value or "", multi, commit, on_tab,
                               fontsize=w.text_fontsize or 11)
         elif t in (pymupdf.PDF_WIDGET_TYPE_CHECKBOX, pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON):
@@ -1211,6 +1224,7 @@ class MainWindow(QMainWindow):
 
     def add_view(self, pdf):
         v = PdfView(pdf)
+        v.on_widget_click = self.fill_widget
         v.pageChanged.connect(self.page_changed)
         v.zoomChanged.connect(lambda z: self.zoom_combo.setEditText(f"{round(z * 100)} %"))
         i = self.docs.addTab(v, pdf.title)
@@ -1221,8 +1235,8 @@ class MainWindow(QMainWindow):
         self.set_tool(key if key in self.tools or key in self.tool_factories else "hand")
         QTimer.singleShot(0, v.fit_width)
         if pdf.doc.is_form_pdf:
-            self.status("Ce document contient un formulaire : outil « Remplir les champs » (onglet "
-                        "Remplir et signer) ou panneau Formulaire.", 10000)
+            self.status("Formulaire : clique dans une zone à remplir pour écrire (Tab = champ suivant, "
+                        "Entrée = valider).", 15000)
 
     def tab_changed(self, i):
         v = self.current_view()

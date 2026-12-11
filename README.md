@@ -3,7 +3,8 @@
 Éditeur PDF pour Windows 11 (Python, PySide6, PyMuPDF).
 
 - **Lancer** : `dist\PDF Studio\PDF Studio.exe` (raccourci sur le Bureau).
-- **Reconstruire l'exe** : `build.bat` (environ 1 min).
+- **Installer** : `dist\PDF-Studio-Setup-X.exe` (sans droits administrateur, dans le profil).
+- **Reconstruire** : `build.bat` (exe, installeur et zip, environ 3 min ; nécessite Inno Setup 6).
 - **Lancer depuis les sources** : `.venv\Scripts\python.exe run.py`.
 - **Dépendances** (versions figées) : `.venv\Scripts\python.exe -m pip install -r requirements.txt`.
 

@@ -31,14 +31,18 @@ def latest(repo=DEFAULT_REPO, timeout=10):
     req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/latest", headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.load(r)
-    asset = next((a for a in data.get("assets", []) if a["name"].lower().endswith(".zip")), None)
+    assets = data.get("assets", [])
+    from .wininteg import by_setup
+    # installée par l'installeur → on prend l'installeur ; copie dézippée → on prend le zip
+    want = (lambda n: n.endswith(".exe") and "setup" in n) if by_setup() else (lambda n: n.endswith(".zip"))
+    asset = next((a for a in assets if want(a["name"].lower())), None)
     return {"version": data.get("tag_name", "0"), "notes": data.get("body") or "",
             "url": asset["browser_download_url"] if asset else None,
             "size": asset["size"] if asset else 0, "page": data.get("html_url", "")}
 
 
 def download(url, progress=None):
-    fd, path = tempfile.mkstemp(suffix=".zip", prefix="pdfstudio_")
+    fd, path = tempfile.mkstemp(suffix=".exe" if url.lower().endswith(".exe") else ".zip", prefix="pdfstudio_")
     os.close(fd)
     req = urllib.request.Request(url, headers={"User-Agent": UA["User-Agent"]})
     with urllib.request.urlopen(req, timeout=60) as r, open(path, "wb") as f:
@@ -62,6 +66,20 @@ def install(zip_path, progress=None):
     exe = sys.executable
     dst = os.path.dirname(exe)
     work = tempfile.mkdtemp(prefix="pdfstudio_maj_")
+    if zip_path.lower().endswith(".exe"):
+        # installeur : lancé en silencieux dans le même dossier une fois l'appli fermée
+        bat = os.path.join(work, "maj.bat")
+        with open(bat, "w", encoding="mbcs") as f:
+            f.write(f"""@echo off
+:attente
+tasklist /FI "PID eq {os.getpid()}" | find "{os.getpid()}" >nul && (timeout /t 1 /nobreak >nul & goto attente)
+"{zip_path}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="{dst}"
+start "" "{exe}"
+del "{zip_path}"
+(goto) 2>nul & rmdir /s /q "{work}"
+""")
+        _launch(bat)
+        return True
     if progress:
         progress(0, 1, "Décompression…")
     with zipfile.ZipFile(zip_path) as z:
@@ -88,10 +106,14 @@ start "" "{exe}"
 del "{zip_path}"
 (goto) 2>nul & rmdir /s /q "{work}"
 """)
+    _launch(bat)
+    return True
+
+
+def _launch(bat):
     flags = 0x08000000 | 0x00000008   # sans fenêtre, détaché
     try:
         # survivre à la fermeture de l'appli même si elle tourne dans un « job » Windows
         subprocess.Popen(["cmd", "/c", bat], creationflags=flags | 0x01000000)
     except OSError:
         subprocess.Popen(["cmd", "/c", bat], creationflags=flags)
-    return True

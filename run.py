@@ -35,7 +35,11 @@ def selftest(src, outdir):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2 and sys.argv[1] == "--uninstall":
+    if len(sys.argv) == 2 and sys.argv[1] == "--unregister":
+        # appelé par le désinstalleur : nettoie le registre sans rien demander
+        from app import wininteg
+        wininteg.unregister()
+    elif len(sys.argv) == 2 and sys.argv[1] == "--uninstall":
         import ctypes
         from app import wininteg
         if ctypes.windll.user32.MessageBoxW(None, "Désinstaller PDF Studio ?\n(tes signatures enregistrées sont conservées)",

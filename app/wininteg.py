@@ -19,6 +19,12 @@ def start_menu_lnk():
     return os.path.join(os.environ["APPDATA"], r"Microsoft\Windows\Start Menu\Programs", APP_NAME + ".lnk")
 
 
+def by_setup():
+    """Installée par l'installeur (Inno Setup) : c'est lui qui gère raccourci et désinstallation."""
+    exe = exe_path()
+    return bool(exe) and os.path.exists(os.path.join(os.path.dirname(exe), "unins000.exe"))
+
+
 def _set(root, path, values):
     import winreg
     with winreg.CreateKey(root, path) as k:
@@ -54,6 +60,13 @@ def register():
                                                   "ApplicationIcon": ico})
     _set(H, r"Software\PDFStudio\Capabilities\FileAssociations", {".pdf": PROGID})
     _set(H, r"Software\RegisteredApplications", {APP_NAME: r"Software\PDFStudio\Capabilities"})
+    if by_setup():
+        # l'installeur a sa propre entrée de désinstallation : on retire l'éventuelle ancienne
+        try:
+            winreg.DeleteKey(H, UNINSTALL_KEY)
+        except OSError:
+            pass
+        return True
     # visible dans Paramètres > Applications installées (avec désinstallation)
     folder = os.path.dirname(exe)
     _set(H, UNINSTALL_KEY, {"DisplayName": APP_NAME, "DisplayVersion": APP_VERSION, "Publisher": "ACL",

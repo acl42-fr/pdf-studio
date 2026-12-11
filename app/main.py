@@ -608,6 +608,7 @@ class MainWindow(QMainWindow):
 
     def _build_ribbon(self):
         self.ribbon = QTabWidget()
+        self.ribbon.setObjectName("ribbon")
         self.tool_group = QActionGroup(self)
         self.tool_group.setExclusive(True)
         self.tool_factories = {}
@@ -633,7 +634,9 @@ class MainWindow(QMainWindow):
           tip="Glisser sur le texte pour le copier")
 
         tb = self._bar("Accueil")
-        for k in ("open", "save", "saveas", "print"):
+        A("saveprot", "Enregistrer\nprotégé", "lock", self.encrypt,
+          tip="Enregistrer une copie protégée contre la modification")
+        for k in ("open", "save", "saveas", "saveprot", "print"):
             tb.addAction(self.acts[k])
         tb.addSeparator()
         for k in ("undo", "redo"):
@@ -760,7 +763,8 @@ class MainWindow(QMainWindow):
         tb.addAction(self.acts["ocr"])
 
         # Protéger
-        A("encrypt", "Mot de\npasse", "lock", self.encrypt)
+        A("encrypt", "Interdire la\nmodification", "lock", self.encrypt,
+          tip="Enregistrer une copie protégée contre la modification (mot de passe d'ouverture facultatif)")
         A("decrypt", "Retirer la\nprotection", "unlock", self.decrypt)
         A("compress", "Réduire\nla taille", "compress", self.compress)
         A("meta", "Propriétés", "properties", self.properties)
@@ -832,6 +836,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.ribbon)
 
         self.side = QTabWidget()
+        self.side.setObjectName("side")
         self.side.setTabPosition(QTabWidget.West)
         self.thumbs = ThumbPanel(self)
         self.bookmarks = BookmarkPanel(self)
@@ -846,6 +851,7 @@ class MainWindow(QMainWindow):
         self.side.setMinimumWidth(180)
 
         self.docs = QTabWidget()
+        self.docs.setObjectName("docs")
         self.docs.setTabsClosable(True)
         self.docs.setMovable(True)
         self.docs.setDocumentMode(True)
@@ -921,6 +927,9 @@ class MainWindow(QMainWindow):
         self.page_spin = QSpinBox()
         self.page_spin.setRange(1, 1)
         self.page_spin.setKeyboardTracking(False)
+        self.page_spin.setButtonSymbols(QSpinBox.NoButtons)
+        self.page_spin.setAlignment(Qt.AlignCenter)
+        self.page_spin.setFixedWidth(48)
         self.page_spin.valueChanged.connect(lambda v: self.goto(v - 1))
         h.addWidget(self.page_spin)
         self.page_total = QLabel("/ 0")
@@ -1876,13 +1885,15 @@ class MainWindow(QMainWindow):
             perm |= pymupdf.PDF_PERM_MODIFY | pymupdf.PDF_PERM_ASSEMBLE
         if d.v("annot"):
             perm |= pymupdf.PDF_PERM_ANNOTATE | pymupdf.PDF_PERM_FORM
+        if d.v("form"):
+            perm |= pymupdf.PDF_PERM_FORM
         base = os.path.splitext(v.pdf.title)[0]
         start = os.path.join(os.path.dirname(v.pdf.path) if v.pdf.path else self.last_dir(), f"{base}_protégé.pdf")
         fn, _ = QFileDialog.getSaveFileName(self, "Enregistrer le PDF protégé", start, "PDF (*.pdf)")
         if not fn:
             return
         user = d.v("user")
-        owner = d.v("owner") or user
+        owner = d.v("owner")
         try:
             v.pdf.doc.save(fn, garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_AES_256,
                            user_pw=user, owner_pw=owner, permissions=perm)
@@ -1890,7 +1901,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, f"Échec : {e}")
             return
         QMessageBox.information(self, APP_NAME, f"PDF protégé enregistré :\n{fn}\n\n"
-                                "Le document ouvert ici reste non protégé.")
+                                "Le document ouvert ici reste modifiable ; c'est le fichier enregistré "
+                                "qui est protégé.")
 
     def decrypt(self):
         v = self.need_doc()
@@ -2004,16 +2016,86 @@ class MainWindow(QMainWindow):
 
 
 STYLE = """
-QMainWindow, QWidget#welcome { background: #f7f7f7; }
-QTabWidget::pane { border: 0; }
-QToolBar { background: #fbfbfb; border-bottom: 1px solid #ddd; spacing: 2px; padding: 3px; }
-QToolBar QToolButton { padding: 3px 5px; border-radius: 4px; min-width: 54px; font-size: 9pt; }
-QToolBar QToolButton:hover { background: #e8eef7; }
-QToolBar QToolButton:checked { background: #cfe0f5; border: 1px solid #8fb4e3; }
-QTabBar::tab { padding: 6px 14px; }
-QTabBar::tab:selected { color: #c62828; font-weight: bold; }
-QListWidget, QTreeWidget, QTableWidget { background: white; border: 1px solid #ddd; }
-QStatusBar { background: #f0f0f0; }
+* { font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 9.5pt; }
+QMainWindow, QWidget#welcome { background: #f5f6f8; }
+QToolTip { background: #ffffff; color: #1f1f1f; border: 1px solid #d6d9de; padding: 4px 6px; }
+
+/* ruban */
+QTabWidget#ribbon::pane { border: 0; border-bottom: 1px solid #e3e5e8; background: #ffffff; }
+QTabWidget#ribbon > QTabBar { background: #ffffff; }
+QTabWidget#ribbon > QTabBar::tab { background: transparent; color: #505459; border: 0;
+    padding: 7px 14px 6px 14px; margin: 0 2px; border-bottom: 2px solid transparent; }
+QTabWidget#ribbon > QTabBar::tab:hover { color: #1f1f1f; }
+QTabWidget#ribbon > QTabBar::tab:selected { color: #1f1f1f; font-weight: 600; border-bottom: 2px solid #c42b1c; }
+QToolBar { background: #ffffff; border: 0; spacing: 1px; padding: 4px 6px; }
+QToolBar::separator { width: 1px; background: #e3e5e8; margin: 8px 6px; }
+QToolBar QToolButton { color: #2b2d31; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px;
+    min-width: 56px; font-size: 8.5pt; }
+QToolBar QToolButton:hover { background: #f0f2f5; border-color: #e6e8ec; }
+QToolBar QToolButton:pressed { background: #e6e9ee; }
+QToolBar QToolButton:checked { background: #e8f0fb; border-color: #bcd3f1; color: #0f4c96; }
+QToolBar QToolButton:disabled { color: #a6a9ad; }
+QToolBar QLabel { color: #6b6f75; }
+
+/* onglets des documents */
+QTabWidget#docs::pane { border: 0; }
+QTabWidget#docs > QTabBar { background: #f5f6f8; }
+QTabWidget#docs > QTabBar::tab { background: transparent; color: #505459; padding: 6px 12px; margin: 4px 2px 0 2px;
+    border: 1px solid transparent; border-bottom: 0; border-top-left-radius: 6px; border-top-right-radius: 6px; }
+QTabWidget#docs > QTabBar::tab:hover { background: #eceef1; }
+QTabWidget#docs > QTabBar::tab:selected { background: #ffffff; color: #1f1f1f; border-color: #e3e5e8; }
+
+/* panneau latéral */
+QTabWidget#side::pane { border: 0; border-right: 1px solid #e3e5e8; background: #fbfbfc; }
+QTabWidget#side > QTabBar::tab { background: transparent; color: #5f6368; padding: 12px 6px; margin: 2px 0;
+    border-left: 2px solid transparent; }
+QTabWidget#side > QTabBar::tab:hover { color: #1f1f1f; background: #eceef1; }
+QTabWidget#side > QTabBar::tab:selected { color: #1f1f1f; font-weight: 600; border-left: 2px solid #c42b1c; background: #ffffff; }
+
+/* listes et tableaux */
+QListWidget, QTreeWidget, QTableWidget { background: #ffffff; border: 1px solid #e3e5e8; border-radius: 6px;
+    outline: 0; selection-background-color: #e8f0fb; selection-color: #1f1f1f; }
+QListWidget::item, QTreeWidget::item { padding: 3px; border-radius: 4px; }
+QListWidget::item:hover, QTreeWidget::item:hover { background: #f3f5f8; }
+QListWidget::item:selected, QTreeWidget::item:selected { background: #e8f0fb; color: #1f1f1f; }
+QHeaderView::section { background: #f7f8fa; color: #505459; border: 0; border-bottom: 1px solid #e3e5e8;
+    padding: 4px 6px; }
+
+/* boutons et champs */
+QPushButton { background: #ffffff; color: #1f1f1f; border: 1px solid #d3d6db; border-radius: 6px;
+    padding: 5px 14px; min-height: 18px; }
+QPushButton:hover { background: #f3f5f8; }
+QPushButton:pressed { background: #e8ebef; }
+QPushButton:default { background: #c42b1c; color: #ffffff; border-color: #a92417; }
+QPushButton:default:hover { background: #b1261a; }
+QPushButton:disabled { color: #a6a9ad; border-color: #e3e5e8; }
+QWidget#welcome QPushButton { background: #ffffff; border: 1px solid #dfe2e6; border-radius: 8px;
+    padding: 10px 18px; font-size: 10pt; }
+QWidget#welcome QPushButton:hover { border-color: #c42b1c; background: #fffafa; }
+QLineEdit, QPlainTextEdit, QComboBox { background: #ffffff; border: 1px solid #d3d6db;
+    border-radius: 4px; padding: 3px 6px; selection-background-color: #0f6cbd; }
+QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus { border: 1px solid #0f6cbd; }
+QComboBox::drop-down { border: 0; width: 18px; }
+QComboBox QAbstractItemView { border: 1px solid #d3d6db; selection-background-color: #e8f0fb; selection-color: #1f1f1f; }
+QCheckBox { spacing: 6px; }
+QGroupBox { border: 1px solid #e3e5e8; border-radius: 6px; margin-top: 10px; padding-top: 6px; }
+
+/* menus, barre d'état, défilement */
+QMenu { background: #ffffff; border: 1px solid #d6d9de; border-radius: 6px; padding: 4px; }
+QMenu::item { padding: 5px 22px 5px 12px; border-radius: 4px; }
+QMenu::item:selected { background: #eef1f5; color: #1f1f1f; }
+QStatusBar { background: #ffffff; border-top: 1px solid #e3e5e8; color: #505459; }
+QStatusBar QToolButton { border-radius: 4px; padding: 2px; }
+QStatusBar QToolButton:hover { background: #f0f2f5; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle { background: #c4c8ce; border-radius: 3px; min-height: 30px; min-width: 30px; }
+QScrollBar::handle:hover { background: #a3a8b0; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QSplitter::handle { background: #e3e5e8; width: 1px; }
+QProgressBar { border: 1px solid #d3d6db; border-radius: 4px; text-align: center; background: #ffffff; }
+QProgressBar::chunk { background: #c42b1c; border-radius: 3px; }
 """
 
 

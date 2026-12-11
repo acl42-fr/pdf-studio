@@ -61,7 +61,7 @@ class PdfView(QGraphicsView):
         self.fit_mode = "width"
 
         self.setScene(QGraphicsScene(self))
-        self.setBackgroundBrush(QColor("#e6e6e6"))
+        self.setBackgroundBrush(QColor("#e9ebee"))
         self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         self.setViewportUpdateMode(QGraphicsView.FullViewportUpdate)
         self.setFrameShape(QFrame.NoFrame)

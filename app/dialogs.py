@@ -650,25 +650,34 @@ class CompressDialog(Form):
 
 class SecurityDialog(Form):
     def __init__(self, parent):
-        super().__init__(parent, "Protéger par mot de passe", 440)
-        self.note("Chiffrement AES-256. Le mot de passe d'ouverture est demandé pour lire le PDF ; "
-                  "le mot de passe propriétaire protège les permissions.")
-        self.line("user", "Mot de passe d'ouverture :", password=True)
-        self.line("user2", "Confirmer :", password=True)
-        self.line("owner", "Mot de passe propriétaire :", password=True,
-                  placeholder="facultatif (sinon = ouverture)")
+        super().__init__(parent, "Protéger le PDF", 480)
+        self.note("<b>Empêcher la modification</b> — le PDF s'ouvre librement, mais les droits ci-dessous "
+                  "ne peuvent être changés qu'avec ce mot de passe (chiffrement AES-256).")
+        self.line("owner", "Mot de passe de protection :", password=True)
+        self.line("owner2", "Confirmer :", password=True)
+        self.check("modify", "Autoriser la modification du contenu et des pages", False)
+        self.check("annot", "Autoriser les commentaires", False)
+        self.check("form", "Autoriser le remplissage des formulaires et la signature", True)
         self.check("print", "Autoriser l'impression", True)
         self.check("copy", "Autoriser la copie du texte", True)
-        self.check("modify", "Autoriser la modification", False)
-        self.check("annot", "Autoriser commentaires et formulaires", True)
+        self.note("<b>Mot de passe d'ouverture</b> (facultatif) — à laisser vide pour que tout le monde "
+                  "puisse lire le document.")
+        self.line("user", "Mot de passe d'ouverture :", password=True)
+        self.line("user2", "Confirmer :", password=True)
+        self.note("<i>Ces restrictions sont respectées par Acrobat, Edge, Chrome et la plupart des logiciels, "
+                  "mais certains outils peuvent les ignorer.</i>")
         self.buttons("Protéger et enregistrer")
 
     def accept(self):
-        if not self.v("user") and not self.v("owner"):
-            QMessageBox.warning(self, "Mot de passe", "Saisis au moins un mot de passe.")
+        if not self.v("owner"):
+            QMessageBox.warning(self, "Mot de passe", "Saisis le mot de passe de protection.")
             return
-        if self.v("user") != self.v("user2"):
-            QMessageBox.warning(self, "Mot de passe", "Les deux mots de passe ne correspondent pas.")
+        if self.v("owner") != self.v("owner2") or self.v("user") != self.v("user2"):
+            QMessageBox.warning(self, "Mot de passe", "Les mots de passe et leurs confirmations ne correspondent pas.")
+            return
+        if self.v("user") and self.v("user") == self.v("owner"):
+            QMessageBox.warning(self, "Mot de passe", "Le mot de passe d'ouverture doit être différent du mot "
+                                "de passe de protection, sinon il donnerait tous les droits.")
             return
         super().accept()
 

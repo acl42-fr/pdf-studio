@@ -1151,9 +1151,7 @@ class MainWindow(QMainWindow):
                 if b == QMessageBox.Yes:
                     d = SignatureDialog(self)
                     if d.exec() and d.chosen:
-                        insert_png(pdf, idx, w.rect, d.chosen)
-                        self.after_edit(view, [idx])
-                        self.status("Signature apposée dans le champ.")
+                        self.sign_field(view, idx, xref, d.chosen)
                     return
             view.start_inline(idx, w.rect, w.field_value or "", multi, commit, on_tab,
                               fontsize=w.text_fontsize or 11)
@@ -1181,9 +1179,24 @@ class MainWindow(QMainWindow):
         elif t == pymupdf.PDF_WIDGET_TYPE_SIGNATURE:
             d = SignatureDialog(self)
             if d.exec() and d.chosen:
-                insert_png(pdf, idx, w.rect, d.chosen)
-                self.after_edit(view, [idx])
-                self.status("Signature apposée dans le champ.")
+                self.sign_field(view, idx, xref, d.chosen)
+
+    def sign_field(self, view, idx, xref, png):
+        """Remplace le champ par la signature : le champ (fond gris) masquerait l'image."""
+        pdf = view.pdf
+        pdf.snapshot()
+        page = pdf.doc[idx]
+        for x in page.widgets():
+            if x.xref == xref:
+                rect = pymupdf.Rect(x.rect)
+                page.delete_widget(x)
+                break
+        else:
+            return
+        insert_png(pdf, idx, rect, png, snapshot=False)
+        self.after_edit(view, [idx])
+        self.fields.load(pdf)
+        self.status("Signature apposée dans le champ (Ctrl+Z pour annuler).")
 
     # ---------- documents ----------
     def open_dialog(self):
@@ -2039,6 +2052,15 @@ def main():
     apply_light_palette(app)
     app.setStyleSheet(STYLE)
     app.setWindowIcon(app_icon())
+    # boutons standard (Oui, Non, Annuler…) en français
+    from PySide6.QtCore import QTranslator, QLibraryInfo, QLocale
+    QLocale.setDefault(QLocale(QLocale.French, QLocale.France))
+    app._tr = []
+    for name in ("qtbase_fr", "qt_fr"):
+        tr = QTranslator(app)
+        if tr.load(name, QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            app.installTranslator(tr)
+            app._tr.append(tr)
     try:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ACL.PDFStudio")

@@ -5,6 +5,7 @@
 - **Lancer** : `dist\PDF Studio\PDF Studio.exe` (raccourci sur le Bureau).
 - **Reconstruire l'exe** : `build.bat` (environ 1 min).
 - **Lancer depuis les sources** : `.venv\Scripts\python.exe run.py`.
+- **Dépendances** (versions figées) : `.venv\Scripts\python.exe -m pip install -r requirements.txt`.
 
 ## Fonctions
 - Lecture : onglets multi-documents, miniatures, signets, recherche, zoom, impression, glisser-déposer, fichiers récents.

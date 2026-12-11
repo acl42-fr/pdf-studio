@@ -664,8 +664,9 @@ class MainWindow(QMainWindow):
         T("addtext", "Ajouter\ndu texte", "text", lambda: AddTextTool(self), "X")
         T("image", "Image", "image", lambda: ImageTool(self), tip="Cliquer ou tracer un cadre puis choisir l'image")
         T("link", "Lien", "link", lambda: LinkTool(self))
-        T("whiteout", "Effacer\n(blanc)", "eraser", lambda: WhiteoutTool(self),
-          tip="Recouvrir une zone de blanc")
+        T("whiteout", "Masquer\n(blanc)", "eraser", lambda: WhiteoutTool(self),
+          tip="Recouvrir une zone de blanc. Attention : le contenu reste présent dessous "
+              "(copiable) ; pour le supprimer vraiment, utilise « Caviarder ».")
         T("redact", "Caviarder", "redact", lambda: RedactTool(self),
           tip="Marquer une zone à supprimer définitivement")
         A("applyredact", "Appliquer le\ncaviardage", "check", self.apply_redactions)

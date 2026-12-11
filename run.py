@@ -42,9 +42,12 @@ if __name__ == "__main__":
                                             "PDF Studio", 0x24) == 6:
             wininteg.unregister()
             folder = os.path.dirname(sys.executable)
-            if os.path.exists(os.path.join(folder, "_internal")):
+            internal = os.path.join(folder, "_internal")
+            if os.path.isdir(internal):
                 import subprocess
-                subprocess.Popen(f'cmd /c timeout /t 2 /nobreak >nul & rmdir /s /q "{folder}"',
+                # supprime seulement l'exe et _internal ; le dossier n'est retiré que s'il est vide
+                subprocess.Popen(f'cmd /c timeout /t 2 /nobreak >nul & rmdir /s /q "{internal}" & '
+                                 f'del /q "{sys.executable}" & rmdir "{folder}" 2>nul',
                                  creationflags=0x08000000 | 0x00000008)
     elif len(sys.argv) == 4 and sys.argv[1] == "--selftest":
         selftest(sys.argv[2], sys.argv[3])

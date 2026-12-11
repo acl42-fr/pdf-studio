@@ -825,7 +825,7 @@ class SignatureTool(Tool):
 
 
 class WhiteoutTool(DragTool):
-    name = "Effacer (blanc)"
+    name = "Masquer (blanc)"
 
     def paint_shape(self, p, r):
         p.setPen(QPen(QColor("#888"), 1, Qt.DashLine))
@@ -836,6 +836,8 @@ class WhiteoutTool(DragTool):
         self.pdf.snapshot()
         page.draw_rect(rect, color=None, fill=(1, 1, 1), overlay=True)
         self.done([idx])
+        self.win.status("Zone masquée visuellement seulement : le texte dessous reste copiable. "
+                        "Pour une information sensible, utilise « Caviarder ».", 12000)
 
 
 class RedactTool(DragTool):

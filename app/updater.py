@@ -73,12 +73,17 @@ def install(zip_path, progress=None):
             break
     if not src:
         raise RuntimeError("Archive de mise à jour invalide (exe introuvable).")
+    # on ne remplace que l'exe et _internal : les autres fichiers du dossier ne sont jamais touchés
+    if not os.path.isdir(os.path.join(dst, "_internal")):
+        raise RuntimeError("Installation inattendue (_internal introuvable) : mise à jour annulée.")
+    name = os.path.basename(exe)
     bat = os.path.join(work, "maj.bat")
     with open(bat, "w", encoding="mbcs") as f:
         f.write(f"""@echo off
 :attente
 tasklist /FI "PID eq {os.getpid()}" | find "{os.getpid()}" >nul && (timeout /t 1 /nobreak >nul & goto attente)
-robocopy "{src}" "{dst}" /MIR /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul
+robocopy "{src}\_internal" "{dst}\_internal" /MIR /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul
+copy /y "{src}\{name}" "{dst}\{name}" >nul
 start "" "{exe}"
 del "{zip_path}"
 (goto) 2>nul & rmdir /s /q "{work}"

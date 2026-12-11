@@ -794,7 +794,7 @@ class MainWindow(QMainWindow):
         self.acts["invert"].setChecked(st.value("invert", False, type=bool))
         A("restore", "Rouvrir la\nsession", "history", lambda c: st.setValue("restore", c), checkable=True,
           tip="Rouvrir au démarrage les documents ouverts à la fermeture")
-        self.acts["restore"].setChecked(st.value("restore", True, type=bool))
+        self.acts["restore"].setChecked(st.value("restore", False, type=bool))
         A("author", "Nom de\nl'auteur", "edit", self.set_author)
         A("sigfolder", "Dossier des\nsignatures", "folder", self.open_sig_folder)
         A("openwith", "Intégrer à\nWindows", "windows", self.register_open_with,
@@ -2293,7 +2293,7 @@ def main():
     win = MainWindow()
     win.show()
     files = [a for a in sys.argv[1:] if os.path.exists(a)]
-    if not files and win.settings.value("restore", True, type=bool):
+    if not files and win.settings.value("restore", False, type=bool):
         sess = win.settings.value("session", [])
         files = [p for p in ([sess] if isinstance(sess, str) else sess or []) if os.path.exists(p)]
     for a in files:

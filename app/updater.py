@@ -83,5 +83,10 @@ start "" "{exe}"
 del "{zip_path}"
 (goto) 2>nul & rmdir /s /q "{work}"
 """)
-    subprocess.Popen(["cmd", "/c", bat], creationflags=0x08000000 | 0x00000008)  # sans fenêtre, détaché
+    flags = 0x08000000 | 0x00000008   # sans fenêtre, détaché
+    try:
+        # survivre à la fermeture de l'appli même si elle tourne dans un « job » Windows
+        subprocess.Popen(["cmd", "/c", bat], creationflags=flags | 0x01000000)
+    except OSError:
+        subprocess.Popen(["cmd", "/c", bat], creationflags=flags)
     return True

@@ -25,7 +25,7 @@ GLYPHS = {
 }
 
 GLYPHS.update({"moon": "\uE708", "contrast": "\uE793", "sync": "\uE895", "folder": "\uE838",
-               "history": "\uE81C", "windows": "\uE782"})
+               "history": "\uE81C", "windows": "\uE782", "help": "\uE897"})
 
 _font_family = None
 CURRENT = {"color": "#2b2b2b"}   # couleur des icônes selon le thème

@@ -803,7 +803,10 @@ class MainWindow(QMainWindow):
         A("autoupdate", "Vérifier au\ndémarrage", "check", lambda c: st.setValue("autoupdate", c), checkable=True)
         self.acts["autoupdate"].setChecked(st.value("autoupdate", True, type=bool))
         A("about", "À propos", "info", self.about)
+        A("guide", "Mode\nd'emploi", "help", self.show_guide, "F1")
         tb = self._bar("Paramètres")
+        tb.addAction(self.acts["guide"])
+        tb.addSeparator()
         for k in ("night", "invert"):
             tb.addAction(self.acts[k])
         tb.addSeparator()
@@ -917,7 +920,8 @@ class MainWindow(QMainWindow):
         hb.addStretch()
         for txt, fn, ico in (("Ouvrir un fichier", self.open_dialog, "open"),
                              ("Créer un PDF", self.create_pdf, "add"),
-                             ("Fusionner des PDF", self.merge, "merge")):
+                             ("Fusionner des PDF", self.merge, "merge"),
+                             ("Mode d'emploi", lambda: self.show_guide(), "help")):
             b = QPushButton(icon(ico), "  " + txt)
             b.setIconSize(QSize(22, 22))
             b.setMinimumHeight(44)
@@ -1342,7 +1346,7 @@ class MainWindow(QMainWindow):
         has = v is not None
         for k, a in self.acts.items():
             if k not in ("open", "topdf", "merge", "about", "openwith", "author", "esc", "night", "invert",
-                         "restore", "sigfolder", "update", "autoupdate"):
+                         "restore", "sigfolder", "update", "autoupdate", "guide"):
                 a.setEnabled(has)
         if has:
             self.acts["undo"].setEnabled(v.pdf.can_undo())
@@ -2041,6 +2045,10 @@ class MainWindow(QMainWindow):
             os.startfile("ms-settings:defaultapps?registeredAppUser=" + APP_NAME)
 
     # ---------- paramètres ----------
+    def show_guide(self):
+        from .guide import GuideDialog
+        GuideDialog(self).exec()
+
     def set_dark(self, dark):
         self.dark = dark
         self.settings.setValue("dark", dark)
@@ -2271,6 +2279,10 @@ def main():
         files = [p for p in ([sess] if isinstance(sess, str) else sess or []) if os.path.exists(p)]
     for a in files:
         win.open_file(a)
+    if not win.settings.value("guide_seen", False, type=bool):
+        # premier lancement : on montre le mode d'emploi une seule fois
+        win.settings.setValue("guide_seen", True)
+        QTimer.singleShot(600, win.show_guide)
     if getattr(sys, "frozen", False):
         QTimer.singleShot(1500, lambda: _safe(wininteg.register))
         if win.settings.value("autoupdate", True, type=bool):

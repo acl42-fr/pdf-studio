@@ -2310,6 +2310,7 @@ def main():
         QTimer.singleShot(600, win.show_guide)
     if getattr(sys, "frozen", False):
         QTimer.singleShot(1500, lambda: _safe(wininteg.register))
+        QTimer.singleShot(2500, lambda: _safe(updater.cleanup))
         if win.settings.value("autoupdate", True, type=bool):
             QTimer.singleShot(3000, win.check_updates)
         # revérifier toutes les 24 h si l'appli reste ouverte (l'option peut être décochée entre-temps)

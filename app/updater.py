@@ -65,21 +65,13 @@ def install(zip_path, progress=None):
         raise RuntimeError("La mise à jour automatique ne fonctionne que depuis l'exe.")
     exe = sys.executable
     dst = os.path.dirname(exe)
-    work = tempfile.mkdtemp(prefix="pdfstudio_maj_")
     if zip_path.lower().endswith(".exe"):
-        # installeur : lancé en silencieux dans le même dossier une fois l'appli fermée
-        bat = os.path.join(work, "maj.bat")
-        with open(bat, "w", encoding="mbcs") as f:
-            f.write(f"""@echo off
-:attente
-tasklist /FI "PID eq {os.getpid()}" | find "{os.getpid()}" >nul && (timeout /t 1 /nobreak >nul & goto attente)
-"{zip_path}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="{dst}"
-start "" "{exe}"
-del "{zip_path}"
-(goto) 2>nul & rmdir /s /q "{work}"
-""")
-        _launch(bat)
+        # installeur lancé directement : il ferme l'appli (/CLOSEAPPLICATIONS), installe dans le
+        # même dossier puis la relance (entrée [Run] de installer.iss) ; supprimé au démarrage suivant
+        _spawn([zip_path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
+                f"/DIR={dst}"])
         return True
+    work = tempfile.mkdtemp(prefix="pdfstudio_maj_")
     if progress:
         progress(0, 1, "Décompression…")
     with zipfile.ZipFile(zip_path) as z:
@@ -97,12 +89,25 @@ del "{zip_path}"
     name = os.path.basename(exe)
     bat = os.path.join(work, "maj.bat")
     with open(bat, "w", encoding="mbcs") as f:
+        # attente de la fermeture de l'appli (PID) : sortie de tasklist dans un fichier, sans tube
+        # ni « timeout », qui bloquent ou échouent sans console
+        pid, lst = os.getpid(), os.path.join(work, "pid.txt")
         f.write(f"""@echo off
+set n=0
 :attente
-tasklist /FI "PID eq {os.getpid()}" | find "{os.getpid()}" >nul && (timeout /t 1 /nobreak >nul & goto attente)
+tasklist /FI "PID eq {pid}" /NH /FO CSV > "{lst}" 2>nul
+findstr /C:"\"{pid}\"" "{lst}" >nul || goto copie
+set /a n+=1
+if %n% geq 120 goto fin
+ping -n 2 127.0.0.1 >nul
+goto attente
+:copie
+move /y "{exe}" "{exe}.old" >nul 2>&1
 robocopy "{src}\_internal" "{dst}\_internal" /MIR /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul
 copy /y "{src}\{name}" "{dst}\{name}" >nul
+if exist "{dst}\{name}" (del /q "{exe}.old") else (move /y "{exe}.old" "{exe}" >nul)
 start "" "{exe}"
+:fin
 del "{zip_path}"
 (goto) 2>nul & rmdir /s /q "{work}"
 """)
@@ -111,9 +116,40 @@ del "{zip_path}"
 
 
 def _launch(bat):
+    # console cachée : sans console, tasklist ne renvoie rien et le script n'attendrait pas
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0
+    try:
+        subprocess.Popen(["cmd", "/c", bat], creationflags=0x00000010 | 0x01000000, startupinfo=si)
+    except OSError:
+        subprocess.Popen(["cmd", "/c", bat], creationflags=0x00000010, startupinfo=si)
+
+
+def _spawn(args):
     flags = 0x08000000 | 0x00000008   # sans fenêtre, détaché
+    # l'exe n'a pas de console : entrées/sorties nulles explicites
+    io = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
     try:
         # survivre à la fermeture de l'appli même si elle tourne dans un « job » Windows
-        subprocess.Popen(["cmd", "/c", bat], creationflags=flags | 0x01000000)
+        subprocess.Popen(args, creationflags=flags | 0x01000000, **io)
     except OSError:
-        subprocess.Popen(["cmd", "/c", bat], creationflags=flags)
+        subprocess.Popen(args, creationflags=flags, **io)
+
+
+def cleanup():
+    """Supprime les restes d'anciennes mises à jour (installeurs téléchargés, scripts)."""
+    import glob
+    import shutil
+    import time
+    tmp = tempfile.gettempdir()
+    for p in glob.glob(os.path.join(tmp, "pdfstudio_*")):
+        try:
+            if time.time() - os.path.getmtime(p) < 120:
+                continue
+            if os.path.isdir(p):
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                os.remove(p)
+        except OSError:
+            pass

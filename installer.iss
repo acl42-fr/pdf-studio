@@ -45,6 +45,8 @@ Name: "{userdesktop}\PDF Studio"; Filename: "{app}\PDF Studio.exe"; Tasks: deskt
 
 [Run]
 Filename: "{app}\PDF Studio.exe"; Description: "Lancer PDF Studio"; Flags: nowait postinstall skipifsilent
+; mise à jour automatique (installation silencieuse) : relance l'appli
+Filename: "{app}\PDF Studio.exe"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{app}\PDF Studio.exe"; Parameters: "--unregister"; Flags: waituntilterminated runhidden; RunOnceId: "Unregister"

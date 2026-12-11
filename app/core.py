@@ -4,7 +4,7 @@ import sys
 import pymupdf
 
 APP_NAME = "PDF Studio"
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.1.3"
 
 
 def resource_path(*parts):

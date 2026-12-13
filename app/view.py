@@ -413,7 +413,9 @@ class PdfView(QGraphicsView):
         f = ed.font()
         f.setPointSizeF(max(7.0, min(fontsize or 11, 24) * self.zoom * 0.75))
         ed.setFont(f)
-        ed.setStyleSheet("background:#fffbe0;border:2px solid #0078d7;")
+        # couleurs fixes : en mode nuit, le texte clair du thème serait illisible sur fond jaune
+        ed.setStyleSheet("background:#fffbe0;color:#111111;border:2px solid #0078d7;"
+                         "padding:0px 2px;margin:0px;selection-background-color:#0078d7;selection-color:#ffffff;")
         ed.setGeometry(vr.adjusted(-1, -1, 1, 1) if vr.height() > 18 else vr.adjusted(-1, -4, 1, 4))
         self._inline = (ed, on_commit, on_tab, multiline)
         ed.installEventFilter(self)

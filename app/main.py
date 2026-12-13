@@ -30,7 +30,7 @@ from .tools import (HandTool, SelectTool, TextSelectTool, MarkupTool, ShapeTool,
                     insert_png)
 from .view import PdfView
 
-FILTER_OPEN = ("Documents (*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif *.webp *.xps *.oxps *.epub "
+FILTER_OPEN = ("PDF et images (convertis en PDF) (*.pdf *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif *.webp *.xps *.oxps *.epub "
                "*.cbz *.fb2 *.svg);;PDF (*.pdf);;Tous les fichiers (*.*)")
 
 

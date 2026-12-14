@@ -188,8 +188,20 @@ def to_xlsx(doc, out, progress=None):
     wb = Workbook()
     wb.remove(wb.active)
     found = 0
+    from .scantable import is_scan, page_rows
     for i, page in enumerate(doc):
         _tick(progress, i, doc.page_count, f"page {i + 1}")
+        if is_scan(page):
+            # page scannée : OCR et reconstitution des cellules d'après les traits du tableau
+            _tick(progress, i, doc.page_count, f"page {i + 1} : lecture du scan (OCR)…")
+            rows = page_rows(page)
+            if rows:
+                found += 1
+                ws = wb.create_sheet(f"Page {i + 1}")
+                for row in rows:
+                    ws.append([_num(c) for c in row])
+                _fit_columns(ws)
+            continue
         try:
             tabs = page.find_tables()
         except Exception:
@@ -213,6 +225,17 @@ def to_xlsx(doc, out, progress=None):
             ws.append([])
     wb.save(out)
     return found
+
+
+def _fit_columns(ws):
+    from openpyxl.utils import get_column_letter
+    widths = {}
+    for row in ws.iter_rows():
+        for c in row:
+            if c.value is not None:
+                widths[c.column] = max(widths.get(c.column, 0), len(str(c.value)))
+    for col, n in widths.items():
+        ws.column_dimensions[get_column_letter(col)].width = min(60, max(8, n + 2))
 
 
 def _num(v):

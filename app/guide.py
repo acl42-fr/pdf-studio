@@ -46,7 +46,9 @@ dupliquer, extraire ou supprimer (Ctrl ou Maj pour en sélectionner plusieurs).<
 <p>Onglet <i>Convertir</i> : PDF vers <b>Word</b>, <b>Excel</b>, PowerPoint, images, texte…</p>
 <p><b>Créer un PDF</b> à partir d'images, de documents Word/Excel/PowerPoint (LibreOffice nécessaire), de texte.</p>
 <p><b>OCR</b> : sur un document scanné, rend le texte sélectionnable et recherchable. À faire avant de
-convertir un scan en Word ou de chercher dedans.</p>"""),
+convertir un scan en Word ou de chercher dedans.</p>
+<p><b>Scan vers Excel</b> : pas besoin d'OCR, la conversion lit elle-même les tableaux scannés (même de
+travers ou en paysage). Vérifie les chiffres : la lecture d'un scan peut faire des erreurs.</p>"""),
     ("Protéger", """
 <p><b>Enregistrer protégé</b> (onglet Accueil) ou <i>Protéger</i> &gt; <b>Interdire la modification</b> :
 choisis un mot de passe de protection et les droits laissés (remplir, imprimer, copier). Un mot de passe

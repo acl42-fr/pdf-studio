@@ -49,6 +49,7 @@ class PdfView(QGraphicsView):
         self.items = []
         self.page_sizes = []
         self.cache = OrderedDict()
+        self.fields_cache = {}         # page -> [(xref, Rect PDF, Rect affiché)]
         self.tool = None
         self.search_hits = {}          # page -> [Rect non pivotés]
         self.current_hit = None        # (page, rect)
@@ -78,6 +79,7 @@ class PdfView(QGraphicsView):
         self.scene().clear()
         self.items = []
         self.cache.clear()
+        self.fields_cache.clear()
         self.selection = None
         self.text_sel = {}
         doc = self.pdf.doc
@@ -108,6 +110,7 @@ class PdfView(QGraphicsView):
         """Re-rend les pages modifiées (toutes si None)."""
         if pages is None:
             self.cache.clear()
+            self.fields_cache.clear()
             self.page_sizes = [(self.pdf.doc[i].rect.width, self.pdf.doc[i].rect.height)
                                for i in range(self.pdf.doc.page_count)]
             if len(self.page_sizes) != len(self.items):
@@ -117,6 +120,7 @@ class PdfView(QGraphicsView):
         else:
             for p in pages:
                 self.cache.pop(p, None)
+                self.fields_cache.pop(p, None)
         self.viewport().update()
 
     # ---------- rendu ----------
@@ -139,18 +143,25 @@ class PdfView(QGraphicsView):
             self.cache.popitem(last=False)
         return img
 
+    def page_fields(self, idx):
+        """Champs de la page, gardés en mémoire : les relire à chaque mouvement de souris est trop lent."""
+        if idx not in self.fields_cache:
+            page = self.pdf.doc[idx]   # garder la page vivante pendant le parcours
+            try:
+                self.fields_cache[idx] = [(w.xref, pymupdf.Rect(w.rect), to_view_rect(page, w.rect))
+                                          for w in page.widgets()]
+            except Exception:
+                self.fields_cache[idx] = []
+        return self.fields_cache[idx]
+
     def paint_page_overlays(self, p, idx):
         page = self.pdf.doc[idx]
         z = self.zoom
         if self.show_fields:
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(80, 140, 255, 38))
-            try:
-                for w in page.widgets():
-                    r = to_view_rect(page, w.rect)
-                    p.drawRect(QRectF(r.x0 * z, r.y0 * z, r.width * z, r.height * z))
-            except Exception:
-                pass
+            for _, _, r in self.page_fields(idx):
+                p.drawRect(QRectF(r.x0 * z, r.y0 * z, r.width * z, r.height * z))
         for r in self.search_hits.get(idx, []):
             vr = to_view_rect(page, r)
             cur = self.current_hit and self.current_hit[0] == idx and self.current_hit[1] == r
@@ -243,7 +254,7 @@ class PdfView(QGraphicsView):
         z = max(0.1, min(z, 8.0))
         if abs(z - self.zoom) < 1e-4:
             return
-        self.cancel_inline()
+        self.cancel_inline(commit=True)   # ne pas perdre la saisie en cours
         if anchor is None:
             anchor = self.viewport().rect().center()
         old_scene = self.mapToScene(anchor)
@@ -314,10 +325,9 @@ class PdfView(QGraphicsView):
     def widget_xref_at(self, idx, pt):
         if idx is None:
             return None
-        page = self.pdf.doc[idx]   # garder la page vivante pendant le parcours
-        for w in page.widgets():
-            if w.rect.contains(pt):
-                return w.xref
+        for xref, rect, _ in self.page_fields(idx):
+            if rect.contains(pt):
+                return xref
         return None
 
     def _field_click(self, ev):

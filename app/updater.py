@@ -103,9 +103,9 @@ ping -n 2 127.0.0.1 >nul
 goto attente
 :copie
 move /y "{exe}" "{exe}.old" >nul 2>&1
-robocopy "{src}\_internal" "{dst}\_internal" /MIR /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul
-copy /y "{src}\{name}" "{dst}\{name}" >nul
-if exist "{dst}\{name}" (del /q "{exe}.old") else (move /y "{exe}.old" "{exe}" >nul)
+robocopy "{src}\\_internal" "{dst}\\_internal" /MIR /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul
+copy /y "{src}\\{name}" "{dst}\\{name}" >nul
+if exist "{dst}\\{name}" (del /q "{exe}.old") else (move /y "{exe}.old" "{exe}" >nul)
 start "" "{exe}"
 :fin
 del "{zip_path}"

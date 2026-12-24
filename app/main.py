@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QTabWidget, QToolBar, 
                                QStyleFactory)
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog
 
-from . import ops, theme, updater, wininteg
+from . import ops, single, theme, updater, wininteg
 from . import icons as icons_mod
 from .core import PdfDoc, APP_NAME, APP_VERSION, parse_ranges, hex_to_rgb
 from .dialogs import (ColorButton, AnnotDialog, SignatureDialog, WatermarkDialog, HeaderFooterDialog,
@@ -1020,6 +1020,8 @@ class MainWindow(QMainWindow):
         v = self.current_view()
         if not v:
             QMessageBox.information(self, APP_NAME, "Ouvre d'abord un document.")
+        else:
+            v.cancel_inline(commit=True)   # imprimer ou convertir doit inclure la saisie en cours
         return v
 
     def goto(self, p, y=None):
@@ -1411,6 +1413,13 @@ class MainWindow(QMainWindow):
 
     def _save_to(self, v, fn, **kw):
         v.cancel_inline(commit=True)
+        if v.pdf.protection_lost and "encryption" not in kw:
+            if QMessageBox.question(self, APP_NAME, "Ce PDF était protégé, mais la dernière opération (OCR, "
+                                    "compression ou format A4) a retiré sa protection.\n\nL'enregistrer sans "
+                                    "protection ?\n(Pour le protéger : onglet Protéger)",
+                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return False
+            kw["encryption"] = pymupdf.PDF_ENCRYPT_NONE
         try:
             v.pdf.save(fn, **kw)
         except Exception as e:
@@ -1425,6 +1434,7 @@ class MainWindow(QMainWindow):
         return True
 
     def maybe_save(self, v):
+        v.cancel_inline(commit=True)
         if not v.pdf.modified:
             return True
         # boutons nommés à la main : la traduction Qt ne couvre pas « Save / Discard »
@@ -1490,6 +1500,20 @@ class MainWindow(QMainWindow):
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
             e.acceptProposedAction()
+
+    def open_from_other(self, files):
+        """Fichiers transmis par un second lancement de l'appli (double-clic dans Windows)."""
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        if QApplication.activeModalWidget():
+            # une boîte de dialogue ou une conversion est en cours : ouvrir ensuite
+            QTimer.singleShot(500, lambda: self.open_from_other(files))
+            return
+        for f in files:
+            self.open_file(f)
 
     def dropEvent(self, e):
         for u in e.mimeData().urls():
@@ -1652,7 +1676,7 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.warning(self, APP_NAME, str(e))
             return
-        if src.needs_pass:
+        if src.is_encrypted:
             QMessageBox.warning(self, APP_NAME, "Ce fichier est protégé par mot de passe.")
             return
         items = ["Après la page courante", "Avant la page courante", "À la fin", "Au début"]
@@ -1706,7 +1730,7 @@ class MainWindow(QMainWindow):
         if not d.exec():
             return
         base = os.path.splitext(v.pdf.title)[0]
-        data = v.pdf.doc.tobytes()
+        data = v.pdf.plain_bytes()
 
         def job(prog):
             doc = pymupdf.open("pdf", data)
@@ -1836,7 +1860,7 @@ class MainWindow(QMainWindow):
         fn = self._out_path(v, kind, label)
         if not fn:
             return
-        data = v.pdf.doc.tobytes()
+        data = v.pdf.plain_bytes()
 
         def job(prog):
             if kind == "docx":
@@ -1860,7 +1884,8 @@ class MainWindow(QMainWindow):
         extra = ""
         if kind == "xlsx":
             extra = f"\n{res} tableau(x) détecté(s)." if res else "\nAucun tableau détecté : texte exporté ligne par ligne."
-        if not any(p.get_text().strip() for p in v.pdf.doc):
+        # Excel lit lui-même les scans : l'avertissement ne concerne que les autres formats
+        if kind != "xlsx" and not any(p.get_text().strip() for p in v.pdf.doc):
             extra += "\n\nAttention : le document ne contient pas de texte (scan). Lance d'abord l'OCR."
         if QMessageBox.question(self, APP_NAME, f"Fichier créé :\n{fn}{extra}\n\nL'ouvrir ?") == QMessageBox.Yes:
             QDesktopServices.openUrl(QUrl.fromLocalFile(fn))
@@ -1878,7 +1903,7 @@ class MainWindow(QMainWindow):
         except ValueError as e:
             QMessageBox.warning(self, APP_NAME, str(e))
             return
-        data = v.pdf.doc.tobytes()
+        data = v.pdf.plain_bytes()
         base = os.path.splitext(v.pdf.title)[0]
         outs = self.run_task("Export des images…", lambda prog: ops.export_images(
             pymupdf.open("pdf", data), pages, d.v("fmt"), d.v("dpi"), d.v("folder"), base, prog))
@@ -1923,7 +1948,7 @@ class MainWindow(QMainWindow):
         except ValueError as e:
             QMessageBox.warning(self, APP_NAME, str(e))
             return
-        data = v.pdf.doc.tobytes()
+        data = v.pdf.plain_bytes()
         lang, dpi, skip = d.lang(), d.v("dpi"), d.v("skip")
         res = self.run_task("Reconnaissance du texte…", lambda prog: ops.ocr(data, pages, lang, dpi, skip, prog))
         if not res:
@@ -1964,8 +1989,10 @@ class MainWindow(QMainWindow):
         user = d.v("user")
         owner = d.v("owner")
         try:
-            v.pdf.doc.save(fn, garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_AES_256,
-                           user_pw=user, owner_pw=owner, permissions=perm)
+            data = v.pdf.plain_bytes(garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_AES_256,
+                                     user_pw=user, owner_pw=owner, permissions=perm)
+            with open(fn, "wb") as f:
+                f.write(data)
         except Exception as e:
             QMessageBox.warning(self, APP_NAME, f"Échec : {e}")
             return
@@ -1977,13 +2004,15 @@ class MainWindow(QMainWindow):
         v = self.need_doc()
         if not v:
             return
-        if not v.pdf.doc.is_encrypted and not v.pdf.password:
+        if not v.pdf.protected:
             QMessageBox.information(self, APP_NAME, "Ce document n'est pas protégé.")
             return
-        if not v.pdf.doc.permissions & pymupdf.PDF_PERM_MODIFY and v.pdf.doc.is_encrypted:
+        if v.pdf.encrypted and not v.pdf.doc.permissions & pymupdf.PDF_PERM_MODIFY:
             pwd, ok = QInputDialog.getText(self, "Mot de passe propriétaire",
                                            "Mot de passe propriétaire du document :", QLineEdit.Password)
-            if not ok or not v.pdf.doc.authenticate(pwd):
+            if not ok:
+                return
+            if not v.pdf.is_owner_password(pwd):
                 QMessageBox.warning(self, APP_NAME, "Mot de passe incorrect.")
                 return
         fn, _ = QFileDialog.getSaveFileName(self, "Enregistrer sans protection",
@@ -1991,7 +2020,6 @@ class MainWindow(QMainWindow):
         if not fn:
             return
         if self._save_to(v, fn, encryption=pymupdf.PDF_ENCRYPT_NONE):
-            v.pdf.password = None
             self.status("Protection retirée.")
 
     def compress(self):
@@ -2002,8 +2030,8 @@ class MainWindow(QMainWindow):
         if not d.exec():
             return
         dpi = {"Léger": 200, "Moyen": 150, "Fort": 100, "Maximal": 72}[d.v("level").split()[0]]
-        before = len(v.pdf.doc.tobytes(garbage=3, deflate=True))
-        data = v.pdf.doc.tobytes()
+        before = len(v.pdf.plain_bytes(garbage=3, deflate=True))
+        data = v.pdf.plain_bytes()
         q, strip = d.v("quality"), d.v("meta")
 
         def job(prog):
@@ -2031,7 +2059,7 @@ class MainWindow(QMainWindow):
         size = os.path.getsize(v.pdf.path) if v.pdf.path and os.path.exists(v.pdf.path) else 0
         info = (f"Fichier : {v.pdf.path or '(non enregistré)'}\nTaille : {size / 1e6:.2f} Mo — "
                 f"{doc.page_count} page(s) — page courante {r.width / 72 * 25.4:.0f} × {r.height / 72 * 25.4:.0f} mm\n"
-                f"Format : {doc.metadata.get('format', '')} — chiffré : {'oui' if doc.is_encrypted or v.pdf.password else 'non'}"
+                f"Format : {doc.metadata.get('format', '')} — chiffré : {'oui' if v.pdf.protected else 'non'}"
                 f" — formulaire : {'oui' if doc.is_form_pdf else 'non'}")
         d = MetadataDialog(self, doc.metadata, info)
         if d.exec():
@@ -2296,9 +2324,13 @@ def main():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ACL.PDFStudio")
     except Exception:
         pass
+    files = [os.path.abspath(a) for a in sys.argv[1:] if os.path.exists(a)]
+    inst = single.Instance()
+    if not inst.acquire(files):
+        return   # transmis à la fenêtre déjà ouverte
     win = MainWindow()
     win.show()
-    files = [a for a in sys.argv[1:] if os.path.exists(a)]
+    inst.listen(win.open_from_other)
     if not files and win.settings.value("restore", False, type=bool):
         sess = win.settings.value("session", [])
         files = [p for p in ([sess] if isinstance(sess, str) else sess or []) if os.path.exists(p)]

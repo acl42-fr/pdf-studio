@@ -4,7 +4,7 @@ import sys
 import pymupdf
 
 APP_NAME = "PDF Studio"
-APP_VERSION = "1.1.9"
+APP_VERSION = "1.2.0"
 
 
 def resource_path(*parts):
@@ -86,6 +86,8 @@ def system_font_file(span_font, flags=0):
 
 class PdfDoc:
     MAX_UNDO = 25
+    MAX_UNDO_BYTES = 400_000_000   # au-delà, les étapes les plus anciennes sont oubliées
+    MIN_UNDO = 3
 
     def __init__(self, path=None, data=None, password=None, title=None):
         self.path = path
@@ -102,6 +104,8 @@ class PdfDoc:
         self.embedded_fonts = False
         self._undo = []
         self._redo = []
+        # protection d'origine (mot de passe ou restrictions), à conserver à l'enregistrement
+        self.protected = self.needs_pass or self.encrypted
 
     def _open_bytes(self, data, path=None):
         ext = os.path.splitext(path or "")[1].lower().lstrip(".")
@@ -115,13 +119,15 @@ class PdfDoc:
             self.path = None
             return pdf
         doc = pymupdf.open(stream=data, filetype="pdf")
-        if doc.needs_pass and self.password:
+        if doc.is_encrypted and self.password:
             doc.authenticate(self.password)
         return doc
 
     @property
     def needs_pass(self):
-        return self.doc.needs_pass
+        # surtout pas doc.needs_pass : il reste vrai après authentification et, en réessayant un mot
+        # de passe vide, il efface la clé de déchiffrement (pages vides, enregistrement illisible)
+        return bool(self.doc.is_encrypted)
 
     def authenticate(self, pwd):
         ok = self.doc.authenticate(pwd)
@@ -129,22 +135,64 @@ class PdfDoc:
             self.password = pwd
         return ok
 
+    def is_owner_password(self, pwd):
+        # essai sur une copie : un mot de passe refusé effacerait la clé du document ouvert
+        d = pymupdf.open(stream=self._bytes(), filetype="pdf")
+        try:
+            return bool(d.authenticate(pwd) & 4)
+        finally:
+            d.close()
+
     def page_count(self):
         return self.doc.page_count
 
+    @property
+    def encrypted(self):
+        return bool((self.doc.metadata or {}).get("encryption"))
+
+    @property
+    def protection_lost(self):
+        """Vrai si une opération globale (OCR, compression, A4) a reconstruit le PDF sans sa protection."""
+        return self.protected and not self.encrypted
+
     # ---------- annulation ----------
+    def _bytes(self):
+        keep = pymupdf.PDF_ENCRYPT_KEEP if self.encrypted else pymupdf.PDF_ENCRYPT_NONE
+        return self.doc.tobytes(encryption=keep)
+
+    def _copy(self):
+        d = pymupdf.open(stream=self._bytes(), filetype="pdf")
+        if d.is_encrypted and self.password:
+            d.authenticate(self.password)
+        return d
+
+    def plain_bytes(self, **kw):
+        """PDF sans protection, pour les conversions. Passe par une copie : écrire un document protégé
+        sans chiffrement lui fait perdre sa clé, et l'enregistrement suivant serait illisible."""
+        if not self.encrypted:
+            return self.doc.tobytes(**kw)
+        d = self._copy()
+        try:
+            return d.tobytes(**kw)
+        finally:
+            d.close()
+
+    def _trim(self, stack):
+        while len(stack) > self.MAX_UNDO or (len(stack) > self.MIN_UNDO
+                                             and sum(map(len, stack)) > self.MAX_UNDO_BYTES):
+            stack.pop(0)
+
     def snapshot(self):
         """À appeler AVANT chaque modification."""
-        self._undo.append(self.doc.tobytes())
-        if len(self._undo) > self.MAX_UNDO:
-            self._undo.pop(0)
+        self._undo.append(self._bytes())
+        self._trim(self._undo)
         self._redo.clear()
         self.modified = True
 
     def _restore(self, data):
         self.doc.close()
         self.doc = pymupdf.open(stream=data, filetype="pdf")
-        if self.doc.needs_pass and self.password:
+        if self.doc.is_encrypted and self.password:
             self.doc.authenticate(self.password)
 
     def can_undo(self):
@@ -156,7 +204,8 @@ class PdfDoc:
     def undo(self):
         if not self._undo:
             return False
-        self._redo.append(self.doc.tobytes())
+        self._redo.append(self._bytes())
+        self._trim(self._redo)
         self._restore(self._undo.pop())
         self.modified = True
         return True
@@ -164,7 +213,8 @@ class PdfDoc:
     def redo(self):
         if not self._redo:
             return False
-        self._undo.append(self.doc.tobytes())
+        self._undo.append(self._bytes())
+        self._trim(self._undo)
         self._restore(self._redo.pop())
         self.modified = True
         return True
@@ -179,7 +229,9 @@ class PdfDoc:
     # ---------- sauvegarde ----------
     def save(self, path=None, **kw):
         path = path or self.path
-        opts = dict(garbage=3, deflate=True)
+        keep = self.protected and self.encrypted
+        opts = dict(garbage=3, deflate=True,
+                    encryption=pymupdf.PDF_ENCRYPT_KEEP if keep else pymupdf.PDF_ENCRYPT_NONE)
         opts.update(kw)
         tmp = path + ".tmp~"
         if self.embedded_fonts:
@@ -188,8 +240,15 @@ class PdfDoc:
                 self.doc.subset_fonts()
             except Exception:
                 pass
-        self.doc.save(tmp, **opts)
+        if self.encrypted and opts["encryption"] != pymupdf.PDF_ENCRYPT_KEEP:
+            d = self._copy()   # même raison que plain_bytes
+            d.save(tmp, **opts)
+            d.close()
+        else:
+            self.doc.save(tmp, **opts)
         os.replace(tmp, path)
+        if opts["encryption"] == pymupdf.PDF_ENCRYPT_NONE:
+            self.protected = False
         self.path = path
         self.title = os.path.basename(path)
         self.modified = False

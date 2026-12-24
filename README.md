@@ -19,6 +19,9 @@ Mode d'emploi intégré : F1 ou Paramètres > Mode d'emploi.
 - Convertir : PDF vers Word, Excel, PowerPoint, images, texte, HTML ou Markdown ; images, Office, texte ou EPUB vers PDF (Office nécessite LibreOffice) ; OCR français/anglais.
 - Protéger : mot de passe AES-256 et permissions, retrait de protection, compression, métadonnées.
 
+## Tests
+`.venv\Scripts\python.exe -m unittest discover tests` (réglages et fichiers séparés de ceux de l'utilisateur).
+
 ## Dépendances externes
 - LibreOffice (C:\Program Files\LibreOffice) : uniquement pour Word/Excel/PowerPoint → PDF.
 - OCR : les langues sont dans `tessdata\` (fra, eng), intégrées à l'exe.

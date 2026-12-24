@@ -1,6 +1,7 @@
 """Opérations sur les documents et conversions (sans interface)."""
 import datetime
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -22,6 +23,16 @@ class Cancelled(Exception):
 def _tick(progress, i, n, msg=""):
     if progress and progress(i, n, msg) is False:
         raise Cancelled()
+
+
+def free_path(path):
+    """Chemin libre : « nom (2).pdf » si le fichier existe déjà, pour ne jamais écraser."""
+    base, ext = os.path.splitext(path)
+    k = 2
+    while os.path.exists(path):
+        path = f"{base} ({k}){ext}"
+        k += 1
+    return path
 
 
 # ------------------------------------------------------------------ marquage des pages
@@ -80,7 +91,7 @@ def merge(files, progress=None):
         src = pymupdf.open(f)
         if not src.is_pdf:
             src = pymupdf.open("pdf", src.convert_to_pdf())
-        if src.needs_pass:
+        if src.is_encrypted:
             raise ValueError(f"{os.path.basename(f)} est protégé par mot de passe.")
         out.insert_pdf(src)
         src.close()
@@ -116,7 +127,7 @@ def split(doc, mode, n, ranges, folder, base, progress=None):
         o = pymupdf.open()
         for i in idx:
             o.insert_pdf(doc, from_page=i, to_page=i)
-        path = os.path.join(folder, name + ".pdf")
+        path = free_path(os.path.join(folder, name + ".pdf"))
         o.save(path, garbage=3, deflate=True)
         o.close()
         outs.append(path)
@@ -149,7 +160,7 @@ def export_images(doc, pages, fmt, dpi, folder, base, progress=None):
     for k, i in enumerate(pages):
         _tick(progress, k, len(pages), f"page {i + 1}")
         pix = doc[i].get_pixmap(dpi=dpi, alpha=False)
-        path = os.path.join(folder, f"{base}_p{i + 1:03d}.{ext}")
+        path = free_path(os.path.join(folder, f"{base}_p{i + 1:03d}.{ext}"))
         if ext == "jpg":
             pix.save(path, jpg_quality=90)
         elif ext == "tif":
@@ -199,7 +210,7 @@ def to_xlsx(doc, out, progress=None):
                 found += 1
                 ws = wb.create_sheet(f"Page {i + 1}")
                 for row in rows:
-                    ws.append([_num(c) for c in row])
+                    _append(ws, row)
                 _fit_columns(ws)
             continue
         try:
@@ -213,7 +224,7 @@ def to_xlsx(doc, out, progress=None):
             found += 1
             ws = wb.create_sheet(f"P{i + 1}-T{k + 1}")
             for row in data:
-                ws.append([_num(c) for c in row])
+                _append(ws, row)
             for c in range(1, len(data[0]) + 1):
                 ws.column_dimensions[get_column_letter(c)].width = 18
     if not found:
@@ -221,7 +232,7 @@ def to_xlsx(doc, out, progress=None):
         ws = wb.create_sheet("Texte")
         for i, page in enumerate(doc):
             for line in _lines_as_columns(page):
-                ws.append([_num(c) for c in line])
+                _append(ws, line)
             ws.append([])
     wb.save(out)
     return found
@@ -238,17 +249,33 @@ def _fit_columns(ws):
         ws.column_dimensions[get_column_letter(col)].width = min(60, max(8, n + 2))
 
 
+def _append(ws, row):
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    vals = [ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v for v in map(_num, row)]
+    ws.append(vals or [None])
+    for c, v in enumerate(vals, 1):
+        if isinstance(v, str) and v.startswith("="):
+            ws.cell(ws.max_row, c).data_type = "s"   # du texte, pas une formule
+
+
 def _num(v):
+    """Nombre si la valeur en est un sans ambiguïté, sinon texte (téléphone, code postal, référence…)."""
     if v is None:
         return None
     s = str(v).strip()
-    t = s.replace("\u202f", "").replace("\xa0", "").replace(" ", "").replace("€", "")
-    if t.count(",") == 1 and t.replace(",", "").replace("-", "").replace(".", "").isdigit():
-        t = t.replace(".", "").replace(",", ".")
-    try:
-        return float(t) if "." in t else int(t)
-    except ValueError:
+    t = re.sub(r"[\u202f\u2009\xa0]", " ", s).replace("€", "").strip()
+    if " " in t:
+        # espaces admis seulement comme séparateurs de milliers
+        if not re.fullmatch(r"-? ?\d{1,3}( \d{3})+([.,]\d+)?|- \d+([.,]\d+)?", t):
+            return s
+        t = t.replace(" ", "")
+    if "," in t and "." in t:
+        # le dernier signe est la décimale : 1.297,43 ou 1,297.43
+        t = t.replace(".", "") if t.rfind(",") > t.rfind(".") else t.replace(",", "")
+    t = t.replace(",", ".")
+    if not re.fullmatch(r"-?(0|[1-9]\d{0,14})(\.\d+)?", t):
         return s
+    return float(t) if "." in t else int(t)
 
 
 def _lines_as_columns(page):

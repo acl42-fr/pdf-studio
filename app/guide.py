@@ -41,7 +41,8 @@ panneau <i>Commentaires</i>.</p>"""),
 <p>Dans le panneau <i>Pages</i>, <b>glisse les miniatures</b> pour réordonner ; clic droit pour pivoter,
 dupliquer, extraire ou supprimer (Ctrl ou Maj pour en sélectionner plusieurs).</p>
 <p>Onglet <i>Pages</i> : insérer une page vierge ou un fichier, <b>Fusionner</b> plusieurs PDF,
-<b>Fractionner</b> (par page, par plages, par signets), tout mettre au format A4.</p>"""),
+<b>Fractionner</b> (par page, par plages, par signets), tout mettre au format A4. Un fichier déjà présent
+n'est jamais écrasé : le nouveau est numéroté « (2) ».</p>"""),
     ("Convertir", """
 <p>Onglet <i>Convertir</i> : PDF vers <b>Word</b>, <b>Excel</b>, PowerPoint, images, texte…</p>
 <p><b>Créer un PDF</b> à partir d'images, de documents Word/Excel/PowerPoint (LibreOffice nécessaire), de texte.</p>
@@ -53,6 +54,7 @@ travers ou en paysage). Vérifie les chiffres : la lecture d'un scan peut faire 
 <p><b>Enregistrer protégé</b> (onglet Accueil) ou <i>Protéger</i> &gt; <b>Interdire la modification</b> :
 choisis un mot de passe de protection et les droits laissés (remplir, imprimer, copier). Un mot de passe
 d'ouverture est facultatif.</p>
+<p>Un PDF protégé que tu modifies puis enregistres (Ctrl+S) <b>garde sa protection</b>.</p>
 <p><b>Réduire la taille</b> compresse les images d'un PDF trop lourd pour un e-mail.</p>"""),
     ("Paramètres", """
 <p><b>Mode nuit</b> pour l'interface, <b>Pages sombres</b> pour lire dans le noir, zoom à l'ouverture,
